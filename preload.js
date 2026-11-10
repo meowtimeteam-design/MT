@@ -1,7 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
-    // Các hàm khớp 100% với index.html hiện tại của bạn
+    // 🟢 Cầu nối vạn năng: Đảm bảo index.html gọi được 100% mọi API trong main.js
+    invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+
+    // Các hàm khớp với giao diện
     getDanhSachTruyen: () => ipcRenderer.invoke('get-danh-sach-truyen'),
     getPendingTasks: (discordId) => ipcRenderer.invoke('get-pending-tasks', discordId),
     submitDone: (data) => ipcRenderer.invoke('done', data),
@@ -17,7 +20,7 @@ contextBridge.exposeInMainWorld('api', {
         ipcRenderer.on('copy-progress', (event, data) => callback(data));
     },
 
-    // Các hàm bổ sung từ Bot Discord (Chọn file Zip/Ảnh, Nhượng chap, Ngân hàng, Quản trị, AI)
+    // Các tính năng mở rộng
     selectFile: (options) => ipcRenderer.invoke('select-file', options),
     getDroppedTasks: () => ipcRenderer.invoke('get-dropped-tasks'),
     claimDroppedTasks: (data) => ipcRenderer.invoke('nhan-drop', data),
@@ -28,8 +31,8 @@ contextBridge.exposeInMainWorld('api', {
     syncSalary: () => ipcRenderer.invoke('dongbo'),
     extendAllDeadlines: (soNgay) => ipcRenderer.invoke('doidl_tong', soNgay),
     reloadData: () => ipcRenderer.invoke('reload-data'),
-// Thêm vào contextBridge.exposeInMainWorld
     chonAnhRaw: () => ipcRenderer.invoke('chonAnhRaw'),
+
     // Bộ 3 công cụ AI
     askAI: (cauhoi) => ipcRenderer.invoke('ai', { cauhoi }),
     translateAI: (data) => ipcRenderer.invoke('dichthu', data),

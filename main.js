@@ -2,13 +2,12 @@
 // 🚀 HỆ THỐNG MEOWTIME TOOL - BẢN FULL ĐỒNG BỘ 100% VỚI INDEX.HTML
 // ==========================================
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
-app.disableHardwareAcceleration();
-
 const { autoUpdater } = require('electron-updater');
-const path = require('node:path');
-const fs = require('node:fs');
-const dns = require('node:dns');
-dns.setDefaultResultOrder('ipv4first');
+const path = require('path');
+const fs = require('fs');
+const https = require('https');
+const { google } = require('googleapis');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 // 🟢 Đọc file .env dự phòng cho máy cá nhân (tuyệt đối không ghi đè vào Google Sheets)
 try {
@@ -19,7 +18,6 @@ try {
 } catch (e) {}
 
 // 🟢 CẤU HÌNH HỆ THỐNG
-// ⚠️ QUAN TRỌNG: Nửa đầu Token đã được điền sẵn theo ảnh của bạn, hãy dán nốt nửa sau vào dòng 24:
 const DISCORD_TOKEN_PART_1 = "MTUxNDE1NzQ4NzcxMDgwMTk4MA.Gn4zFA.l7q";
 const DISCORD_TOKEN_PART_2 = "_-lJ9bDYFvUYFeZJVXUOYzKvuzXg_wLxqis";
 
@@ -44,11 +42,9 @@ const CONFIG = {
     ID_ROLE_BOSS: "1258290926661406771",
     CHANNEL_DOI_DL: "1514950540151230565",
     CHANNEL_DONE_QC: "1509818144334680126",
+    CHANNEL_DONE_FIX: "1492185759971672204",
     GEMINI_API_KEY: "AQ.Ab8RN6IGEgkKKVA8dmo9LoWQ4VxrNjozFL7lVPL0PQFWCG2bmA"
 };
-
-const { google } = require('googleapis');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 process.on('unhandledRejection', e => console.error('\n🚨 [CRASH NGẦM]:', e));
 process.on('uncaughtException', e => console.error('\n🚨 [CRASH TOÀN TẬP]:', e));
@@ -72,7 +68,21 @@ const COL = {
     CLEAN: 8, LUONG_CLEAN: 9, DL_CLEAN: 10, DONE_CLEAN: 11, NOTE_CLEAN: 12,
     TYPE: 13, LUONG_TYPE: 14, DL_TYPE: 15, DONE_TYPE: 16, NOTE_TYPE: 17
 };
-const COL_TV = { ROLE: 2, CHUOI: 3, NGAY: 4, DISCORD: 5, XU: 6, THE: 7, NGHI: 9, TRE_DL: 10, DOI_DL: 11, LUONG: 13 };
+
+// Chuẩn khớp 100% với Bảng Thanh_Vien (Cột A -> I)
+const COL_TV = {
+    EMAIL: 0,       // Cột A: Email
+    BIET_DANH: 1,   // Cột B: Biệt Danh
+    DISCORD: 2,     // Cột C: Discord ID
+    DISCORD_ID: 2,  // Cột C: Discord ID (Alias)
+    ROLE: 3,        // Cột D: Role
+    LUONG: 4,       // Cột E: Lương
+    XU: 5,          // Cột F: Xu
+    NGHI: 6,        // Cột G: Nghỉ
+    TRE_DL: 7,      // Cột H: Số Lần Trễ DL
+    DOI_DL: 8       // Cột I: Số Lần Dời DL
+};
+
 const ROLES = ['TRANS', 'CLEAN', 'TYPE'];
 const SPREADSHEET_ID_2 = '1HyRbI9vMUXteJz_te8pGPij5Z5Ey3AhDQp7ozyf5JMI';
 
@@ -123,12 +133,12 @@ let loadingPromise = null;
 
 function extractDriveId(url) {
     if (!url) return null;
-    const m = url.match(/[-\w]{25,}/);
+    const m = String(url).match(/[-\w]{25,}/);
     return m ? m[0] : null;
 }
 
 function getCell(r, i) {
-    return (!r || r.length <= i || r[i] === undefined || r[i] === null) ? "" : String(r[i]).trim();
+    return (!r || i === undefined || r.length <= i || r[i] === undefined || r[i] === null) ? "" : String(r[i]).trim();
 }
 
 function xoaRac(s) {
@@ -241,7 +251,7 @@ async function guiThongBaoDiscord(channelId, content) {
     if (!token) {
         dialog.showErrorBox(
             '🚨 Chưa có Discord Bot Token!',
-            'Biến DISCORD_BOT_TOKEN đang bị trống!\n\nHãy dán nốt phần đuôi Token vào dòng 24 (DISCORD_TOKEN_PART_2) trong file main.js rồi bấm Ctrl + S.'
+            'Biến DISCORD_BOT_TOKEN đang bị trống!\n\nHãy dán nốt phần đuôi Token vào dòng 22 (DISCORD_TOKEN_PART_2) trong file main.js rồi bấm Ctrl + S.'
         );
         return false;
     }
@@ -283,7 +293,7 @@ async function guiThongBaoDiscord(channelId, content) {
 
                 let loiChiTiet = `Mã lỗi HTTP ${res.status}: ${errText}`;
                 if (res.status === 401) {
-                    loiChiTiet = 'Mã lỗi 401 (Unauthorized): Token Bot Discord đang dùng bị sai hoặc đã bị Discord khóa!\n\n👉 Cách sửa: Vào Discord Developer Portal -> Reset Token -> Copy mã mới chia làm 2 nửa dán vào dòng 23-24 của main.js.';
+                    loiChiTiet = 'Mã lỗi 401 (Unauthorized): Token Bot Discord đang dùng bị sai hoặc đã bị Discord khóa!\n\n👉 Cách sửa: Vào Discord Developer Portal -> Reset Token -> Copy mã mới chia làm 2 nửa dán vào main.js.';
                 } else if (res.status === 403) {
                     loiChiTiet = `Mã lỗi 403 (Forbidden): Bot chưa vào Server hoặc chưa được bật quyền "View Channel" (Xem kênh) & "Send Messages" (Gửi tin nhắn) tại kênh ID: ${targetChannel}.`;
                 } else if (res.status === 404) {
@@ -347,22 +357,22 @@ async function taiDuLieuHeThong() {
                 nguocThanhVienMap = {};
                 bankDataMap = {};
                 (rM.data.values || []).forEach((r, idx) => {
-                    let dId = getCell(r, COL_TV.DISCORD).replace(/['"\s]/g, '');
-                    let bD = getCell(r, 1);
+                    if (idx === 0) return; // Bỏ qua hàng tiêu đề
+                    let dId = getCell(r, COL_TV.DISCORD_ID).replace(/['"\s]/g, '');
+                    let bD = getCell(r, COL_TV.BIET_DANH);
                     if (dId && bD) {
                         thanhVienMap[dId] = bD;
                         nguocThanhVienMap[bD.toLowerCase()] = dId;
                         bankDataMap[dId] = {
                             row: idx + 1,
                             role: getCell(r, COL_TV.ROLE),
-                            chuoi: parseInt(getCell(r, COL_TV.CHUOI)) || 0,
-                            ngayCuoi: getCell(r, COL_TV.NGAY),
-                            xu: parseInt(getCell(r, COL_TV.XU)) || 0,
-                            the: parseInt(getCell(r, COL_TV.THE)) || 0,
+                            chuoi: 0,
+                            ngayCuoi: "",
+                            luong: parseInt(String(getCell(r, COL_TV.LUONG) || "0").replace(/[^\d-]/g, '')) || 0,
+                            xu: parseInt(String(getCell(r, COL_TV.XU) || "0").replace(/[^\d-]/g, '')) || 0,
                             nghi: getCell(r, COL_TV.NGHI),
-                            treDL: parseInt(getCell(r, COL_TV.TRE_DL)) || 0,
-                            doiDL: parseInt(getCell(r, COL_TV.DOI_DL)) || 0,
-                            luong: parseInt(getCell(r, COL_TV.LUONG)) || 0
+                            treDL: parseInt(String(getCell(r, COL_TV.TRE_DL) || "0").replace(/[^\d-]/g, '')) || 0,
+                            doiDL: parseInt(String(getCell(r, COL_TV.DOI_DL) || "0").replace(/[^\d-]/g, '')) || 0
                         };
                     }
                 });
@@ -449,6 +459,11 @@ ipcMain.handle('get-danh-sach-truyen', async () => {
     return danhSachTruyenCache;
 });
 
+ipcMain.handle('get-init-data', async () => {
+    if (!isDataLoaded) await taiDuLieuHeThong();
+    return { success: true, truyenList: danhSachTruyenCache };
+});
+
 ipcMain.handle('reload-data', async () => {
     const ok = await taiDuLieuHeThong();
     return { success: ok, message: ok ? '✅ Đã làm mới dữ liệu từ Google Sheets!' : '❌ Lỗi kết nối Google Sheets!' };
@@ -460,6 +475,15 @@ ipcMain.handle('select-file', async (event, options) => {
         filters: options && options.filters ? options.filters : [
             { name: 'Files', extensions: ['zip', 'rar', 'png', 'jpg', 'jpeg', 'webp'] }
         ]
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+});
+
+ipcMain.handle('select-zip', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+        properties: ['openFile'],
+        filters: [{ name: 'ZIP Files', extensions: ['zip', 'rar'] }]
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     return res.filePaths[0];
@@ -492,10 +516,12 @@ ipcMain.handle('get-pending-tasks', async (event, arg) => {
             if (!runT) continue;
             let chap = layChapChuan(rows, i);
             ROLES.forEach(role => {
+                let cellWorkers = getCell(r, COL[role]).toLowerCase().split(',').map(s => s.trim());
+                let doneVal = getCell(r, COL[`DONE_${role}`]).toLowerCase();
                 if (
-                    getCell(r, COL[role]).toLowerCase() === bietDanh.toLowerCase() &&
-                    getCell(r, COL[`DONE_${role}`]).toLowerCase() !== 'x' &&
-                    getCell(r, COL[`DONE_${role}`]).toLowerCase() !== 'true'
+                    cellWorkers.includes(bietDanh.toLowerCase()) &&
+                    doneVal !== 'x' &&
+                    doneVal !== 'true'
                 ) {
                     let dlStr = getCell(r, COL[`DL_${role}`]);
                     let dlDate = parseDL(dlStr, vnToday);
@@ -519,7 +545,7 @@ ipcMain.handle('get-pending-tasks', async (event, arg) => {
     }
 });
 
-// --- TAB 1: BÁO DONE (Tự động nhận diện kênh Trans/Edit thông minh) ---
+// --- TAB 1: BÁO DONE & NỘP SẢN PHẨM TÍCH HỢP (PHƯƠNG ÁN 2) ---
 ipcMain.handle('done', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -537,7 +563,7 @@ ipcMain.handle('done', async (event, payload) => {
         const chapRaw = String(payload.chap || payload.sochap || '').trim();
         let targetIds = payload.taskIds || [];
 
-        // Fallback: Xử lý nếu người dùng báo tay (không qua giao diện tick chọn)
+        // Fallback nếu có gọi kiểu cũ
         if (targetIds.length === 0 && tenTruyenRaw && chapRaw) {
             const normTruyen = xoaRac(tenTruyenRaw).substring(0, 50);
             let chapList = chapRaw.includes('-')
@@ -560,28 +586,185 @@ ipcMain.handle('done', async (event, payload) => {
         }
 
         if (targetIds.length === 0) {
-            return { success: false, message: '❌ Vui lòng nhập đầy đủ Tên truyện và Số chap hoặc tick chọn task!' };
+            return { success: false, message: '❌ Vui lòng tick chọn ít nhất 1 deadline để báo Done!' };
         }
 
-        let dU = [], rD = [], lC = 0, vnToday = layNgayVN(), tTypeList = [], lateCount = 0, doneCount = 0;
-        
-        // 🟢 Cờ nhận diện kênh: Nếu có làm Trans thì ném vào kênh Trans, ngược lại ném vào kênh Edit
-        let hasTrans = false; 
+        const selectedRole = String(payload.role || payload.vitri || '').toUpperCase();
+        const linkInput = payload.link ? String(payload.link).trim() : '';
+        const zipFilePath = payload.filePath ? String(payload.filePath).trim() : '';
+
+        let validTargets = [];
+        let rD = [];
+        let hasTrans = false;
+        let requiresProduct = false;
 
         for (let v of targetIds) {
             let target = rowMap[v];
             if (!target) continue;
-            let rI = target.rowIndex;
             let role = target.role;
-
-            // Đánh dấu nếu phát hiện có task TRANS được tick
-            if (role === 'TRANS') hasTrans = true;
 
             let curDone = getCell(target.r, COL[`DONE_${role}`]).toLowerCase();
             if (curDone === 'x' || curDone === 'true') {
                 rD.push(`- **[${role}]** ${target.truyenRaw} (C.${target.chap}) - *Đã báo Done từ trước*`);
                 continue;
             }
+
+            if (role === 'TRANS') hasTrans = true;
+            if (role === 'CLEAN' || role === 'TYPE') requiresProduct = true;
+
+            validTargets.push(target);
+        }
+
+        if (validTargets.length === 0) {
+            return {
+                success: false,
+                message: rD.length > 0 ? rD.join('\n') : '❌ Không tìm thấy Chap tương ứng trên Bảng Làm Việc! Hãy kiểm tra lại.'
+            };
+        }
+
+        // 🔒 BẮT BUỘC NỘP SẢN PHẨM KHI BÁO DONE VỊ TRÍ EDIT FULL / CLEAN / TYPE
+        let uploadedLinksMsg = [];
+        if (requiresProduct) {
+            if (!linkInput && !zipFilePath) {
+                return {
+                    success: false,
+                    message: '❌ Bắt buộc phải dán Link Drive hoặc chọn File ZIP sản phẩm khi báo Done vị trí Edit Full / Clean / Type!'
+                };
+            }
+            if (linkInput && !linkInput.startsWith('http')) {
+                return { success: false, message: '❌ Link Drive phải bắt đầu bằng http!' };
+            }
+
+            // Gom nhóm theo từng (Truyện + Chap) để tránh upload trùng lặp khi Edit Full tick cả Clean & Type của cùng 1 chap
+            let chapGroups = {};
+            for (let t of validTargets) {
+                if (t.role === 'TRANS') continue;
+                let normTr = xoaRac(t.truyenRaw);
+                let gKey = `${normTr}___${t.chap}`;
+                if (!chapGroups[gKey]) {
+                    chapGroups[gKey] = {
+                        normTruyen: normTr,
+                        truyenRaw: t.truyenRaw,
+                        chap: t.chap,
+                        roles: new Set()
+                    };
+                }
+                chapGroups[gKey].roles.add(t.role);
+            }
+
+            const { uploadDrive, accNum } = getUploadDrive();
+
+            for (let gKey of Object.keys(chapGroups)) {
+                let grp = chapGroups[gKey];
+                let info = thongTinMap[grp.normTruyen];
+                if (!info) {
+                    return { success: false, message: `❌ Không tìm thấy thông tin truyện "${grp.truyenRaw}".` };
+                }
+
+                const parentFolderId = extractDriveId(info.linkDrive);
+                if (!parentFolderId) {
+                    return {
+                        success: false,
+                        message: `❌ Cột "Link Drive" của truyện "${info.tenGoc}" đang trống hoặc không hợp lệ.`
+                    };
+                }
+
+                const chapFolderName = `${grp.chap}`;
+                const roleFolderName = (selectedRole === 'EDIT_FULL' || (grp.roles.has('CLEAN') && grp.roles.has('TYPE')))
+                    ? 'EDIT'
+                    : Array.from(grp.roles)[0];
+
+                let chapFolderId, roleFolderId, roleFolderLink;
+                try {
+                    const chapSearch = await uploadDrive.files.list({
+                        q: `'${parentFolderId}' in parents and name = '${chapFolderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+                        fields: 'files(id)'
+                    });
+                    if (chapSearch.data.files && chapSearch.data.files.length > 0) {
+                        chapFolderId = chapSearch.data.files[0].id;
+                    } else {
+                        const folder = await uploadDrive.files.create({
+                            resource: { name: chapFolderName, mimeType: 'application/vnd.google-apps.folder', parents: [parentFolderId] },
+                            fields: 'id'
+                        });
+                        chapFolderId = folder.data.id;
+                    }
+
+                    const roleSearch = await uploadDrive.files.list({
+                        q: `'${chapFolderId}' in parents and name = '${roleFolderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+                        fields: 'files(id, webViewLink)'
+                    });
+                    if (roleSearch.data.files && roleSearch.data.files.length > 0) {
+                        roleFolderId = roleSearch.data.files[0].id;
+                        roleFolderLink = roleSearch.data.files[0].webViewLink;
+                    } else {
+                        const folderRole = await uploadDrive.files.create({
+                            resource: { name: roleFolderName, mimeType: 'application/vnd.google-apps.folder', parents: [chapFolderId] },
+                            fields: 'id, webViewLink'
+                        });
+                        roleFolderId = folderRole.data.id;
+                        roleFolderLink = folderRole.data.webViewLink;
+                    }
+                } catch (err) {
+                    return { success: false, message: `❌ Lỗi truy cập/tạo folder Drive: ${err.message}` };
+                }
+
+                if (zipFilePath) {
+                    try {
+                        const fileName = path.basename(zipFilePath);
+                        const fileStream = fs.createReadStream(zipFilePath);
+                        await uploadDrive.files.create({
+                            requestBody: { name: fileName, parents: [roleFolderId] },
+                            media: { mimeType: 'application/zip', body: fileStream }
+                        });
+                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** [Mở Drive](${roleFolderLink}) *(Đã tải ${fileName} - Acc #${accNum})*`);
+                    } catch (err) {
+                        return { success: false, message: `❌ Lỗi tải file zip: ${err.message}` };
+                    }
+                } else if (linkInput) {
+                    const sourceFolderId = extractDriveId(linkInput);
+                    if (!sourceFolderId) return { success: false, message: '❌ Link Folder Drive không hợp lệ.' };
+                    let filesToCopy = [], sucC = 0, pt = null;
+                    try {
+                        do {
+                            const res = await uploadDrive.files.list({
+                                q: `'${sourceFolderId}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`,
+                                fields: 'nextPageToken, files(id, name)',
+                                pageToken: pt
+                            });
+                            filesToCopy = filesToCopy.concat(res.data.files);
+                            pt = res.data.nextPageToken;
+                        } while (pt);
+
+                        if (filesToCopy.length === 0) {
+                            return { success: false, message: `⚠️ Folder nguồn trống hoặc chưa mở quyền xem.\n🔗 Link đích: ${roleFolderLink}` };
+                        }
+
+                        for (let idx = 0; idx < filesToCopy.length; idx++) {
+                            const f = filesToCopy[idx];
+                            if (mainWindow) {
+                                mainWindow.webContents.send('copy-progress', { current: idx + 1, total: filesToCopy.length });
+                            }
+                            try {
+                                await uploadDrive.files.copy({ fileId: f.id, requestBody: { parents: [roleFolderId], name: f.name } });
+                                sucC++;
+                            } catch (e) {}
+                            await new Promise(r => setTimeout(r, 200));
+                        }
+                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** [Mở Drive](${roleFolderLink}) *(Đã copy ${sucC}/${filesToCopy.length} file - Acc #${accNum})*`);
+                    } catch (e) {
+                        return { success: false, message: '❌ Lỗi quét file trên Drive.' };
+                    }
+                }
+            }
+        }
+
+        // --- CẬP NHẬT TRẠNG THÁI DONE & TÍNH LƯƠNG LÊN SHEETS ---
+        let dU = [], lC = 0, vnToday = layNgayVN(), tTypeList = [], lateCount = 0, doneCount = 0;
+
+        for (let target of validTargets) {
+            let rI = target.rowIndex;
+            let role = target.role;
 
             dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`DONE_${role}`])}${rI}`, values: [[true]] });
             doneCount++;
@@ -631,10 +814,6 @@ ipcMain.handle('done', async (event, payload) => {
             }
         }
 
-        if (doneCount === 0) {
-            return { success: false, message: rD.length > 0 ? rD.join('\n') : '❌ Không tìm thấy Chap tương ứng trên Bảng Làm Việc! Hãy kiểm tra lại.' };
-        }
-
         let bD = bankDataMap[discordId];
         if (bD) {
             bD.xu += doneCount * 10;
@@ -654,10 +833,15 @@ ipcMain.handle('done', async (event, payload) => {
             requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
         });
 
-        let finalMsg = `✅ <@${discordId}> (**${bietDanh}**) đã báo DONE:\n${rD.join('\n')}\n💰 Lương: +${lC.toLocaleString()} đ | Xu: +${doneCount * 10}`;
+        let headerAction = requiresProduct ? 'đã **NỘP SẢN PHẨM & BÁO DONE**' : 'đã báo **DONE**';
+        let finalMsg = `✅ <@${discordId}> (**${bietDanh}**) ${headerAction}:\n${rD.join('\n')}`;
+        if (uploadedLinksMsg.length > 0) {
+            finalMsg += `\n${uploadedLinksMsg.join('\n')}`;
+        }
+        finalMsg += `\n💰 Lương: +${lC.toLocaleString()} đ | Xu: +${doneCount * 10}`;
         if (tTypeList.length > 0) finalMsg += `\n⏩ Mời **Type:** ${tTypeList.join(', ')} nhận việc.`;
 
-        // 🟢 QUYẾT ĐỊNH KÊNH GỬI DỰA VÀO CỜ HÀSTRANS ĐÃ QUÉT ĐƯỢC
+        // 🟢 QUYẾT ĐỊNH KÊNH GỬI DỰA VÀO CỜ HASTRANS ĐÃ QUÉT ĐƯỢC
         const doneChannel = hasTrans ? CONFIG.CHANNEL_DONE_TRANS : CONFIG.CHANNEL_DONE_EDIT;
 
         await guiThongBaoDiscord(doneChannel, finalMsg);
@@ -901,7 +1085,7 @@ ipcMain.handle('chapmoi', async (event, payload) => {
     }
 });
 
-// --- TAB 3: NỘP SẢN PHẨM (Tích hợp hoàn chỉnh Drive cho Trans, Clean, Type, Edit, QC và FIX) ---
+// --- TAB 3 & QC/FIX TAB 1: NỘP SẢN PHẨM (Tích hợp hoàn chỉnh Drive cho Trans, Clean, Type, Edit, QC và FIX) ---
 ipcMain.handle('nopsanpham', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -922,7 +1106,6 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
 
         let msgUpload = "";
 
-        // Bắt buộc kiểm tra có truyền file hoặc link (áp dụng cho TOÀN BỘ vị trí bao gồm cả FIX)
         if (!linkInput && !zipFilePath) return { success: false, message: '❌ Vui lòng dán Link Drive hoặc chọn File Zip!' };
         if (linkInput && !linkInput.startsWith('http')) return { success: false, message: '❌ Link phải bắt đầu bằng http!' };
 
@@ -932,7 +1115,6 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
         const { uploadDrive, accNum } = getUploadDrive();
         let chapFolderId, roleFolderId, roleFolderLink;
         const chapFolderName = `${chapInput}`;
-        // Tự động định danh tên folder theo Role, nếu là FIX thì tạo folder tên 'FIX'
         const roleFolderName = viTriInput === 'QC' ? 'QC' : (viTriInput === 'FIX' ? 'FIX' : viTriInput.toUpperCase());
 
         try {
@@ -1103,14 +1285,13 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
         }
 
         // 5. PHÂN LUỒNG KÊNH DISCORD
-        let targetChannel = CONFIG.CHANNEL_DONE_EDIT; // Mặc định là kênh Edit
-        
+        let targetChannel = CONFIG.CHANNEL_DONE_EDIT;
         if (viTriInput === 'TRANS') {
             targetChannel = CONFIG.CHANNEL_DONE_TRANS;
         } else if (viTriInput === 'QC') {
             targetChannel = CONFIG.CHANNEL_DONE_QC;
         } else if (viTriInput === 'FIX') {
-            targetChannel = '1492185759971672204'; // Đẩy đích danh FIX vào kênh sếp yêu cầu
+            targetChannel = CONFIG.CHANNEL_DONE_FIX || '1492185759971672204';
         }
 
         await guiThongBaoDiscord(targetChannel, `📦 <@${discordId}> (**${bietDanh}**) vừa nộp sản phẩm **[${viTriInput}]** truyện **${thongTin.tenGoc} - Chap ${chapInput}**:\n` + msgUpload);
@@ -1278,8 +1459,8 @@ ipcMain.handle('xinnghi', async (event, payload) => {
         if (!bietDanh || !bData) return { success: false, message: 'Lỗi: ID Discord chưa được đăng ký!' };
 
         const soNgay = parseInt(payload.soNgay || payload.songay) || 1;
-        const lyDo = payload.lyDo || '';
-        const droppedListFromUI = payload.droppedTasks || [];
+        const lyDo = payload.lyDo || payload.lydo || '';
+        const droppedListFromUI = payload.droppedTasks || payload.taskIds || [];
 
         let vnToday = layNgayVN();
         let nghiDate = new Date(vnToday.getTime() + soNgay * 24 * 3600 * 1000);
@@ -1302,7 +1483,7 @@ ipcMain.handle('xinnghi', async (event, payload) => {
         let dU = [], droppedTasks = [];
 
         for (let t of droppedListFromUI) {
-            let taskObj = typeof t === 'object' ? t : null;
+            let taskObj = typeof t === 'object' ? t : rowMap[t];
             if (!taskObj) continue;
             let rI = rowMap[`${xoaRac(taskObj.truyenRaw).substring(0, 50)}_${String(taskObj.chap).toLowerCase().trim()}`] || taskObj.rowIndex;
 
@@ -1340,10 +1521,10 @@ ipcMain.handle('xinnghi', async (event, payload) => {
         if (CONFIG.CHANNEL_XIN_NGHI) {
             const bossTag = CONFIG.ID_ROLE_BOSS ? `<@&${String(CONFIG.ID_ROLE_BOSS).trim()}> ` : '';
             let msgXinNghi = `🏖️ ${bossTag}**ĐƠN XIN NGHỈ PHÉP** 🏖️\n` +
-                              `👤 **Nhân sự:** <@${discordId}> (**${bietDanh}**)\n` +
-                              `⏳ **Thời gian:** Xin nghỉ ${soNgay} ngày (Dự kiến quay lại: **${ngayVe}**)\n` +
-                              `📝 **Lý do:** ${lyDo || 'Không có'}\n` +
-                              `📦 **Số chap nhượng lại (Drop):** ${droppedTasks.length} chap`;
+                             `👤 **Nhân sự:** <@${discordId}> (**${bietDanh}**)\n` +
+                             `⏳ **Thời gian:** Xin nghỉ ${soNgay} ngày (Dự kiến quay lại: **${ngayVe}**)\n` +
+                             `📝 **Lý do:** ${lyDo || 'Không có'}\n` +
+                             `📦 **Số chap nhượng lại (Drop):** ${droppedTasks.length} chap`;
             await guiThongBaoDiscord(CONFIG.CHANNEL_XIN_NGHI, msgXinNghi);
         }
         return {
@@ -1464,7 +1645,7 @@ ipcMain.handle('doidl', async (event, payload) => {
         const bietDanh = thanhVienMap[discordId];
         if (!bietDanh) return { success: false, message: 'Lỗi: ID Discord chưa được đăng ký!' };
 
-        const soNgay = parseInt(payload.soNgayDoi || payload.songay) || 1;
+        const soNgay = parseInt(payload.soNgayDoi || payload.soNgay || payload.songay) || 1;
         const rawList = payload.selectedTasks || payload.taskIds || [];
         const targetValues = rawList.map(item => typeof item === 'string' ? item : item.id);
 
@@ -1797,7 +1978,7 @@ ipcMain.handle('bangxephang', async () => {
 ipcMain.handle('ai', async (event, { cauhoi }) => {
     try {
         if (!genAI) return { success: false, message: '❌ Chưa cấu hình GEMINI_API_KEY!' };
-        const result = await genAI.getGenerativeModel({ model: "gemini-3.5-flash" }).generateContent(cauhoi);
+        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent(cauhoi);
         return { success: true, message: (await result.response).text() };
     } catch (err) {
         return { success: false, message: '❌ Lỗi AI: ' + err.message };
@@ -1808,7 +1989,7 @@ ipcMain.handle('dichthu', async (event, { doanvan, ghichu }) => {
     try {
         if (!genAI) return { success: false, message: '❌ Chưa cấu hình GEMINI_API_KEY!' };
         const prompt = `Dịch đoạn văn RAW manga/manhwa sau sang tiếng Việt tự nhiên:\nRAW: "${doanvan}"\nNgữ cảnh: "${ghichu || 'Không có'}"`;
-        const result = await genAI.getGenerativeModel({ model: "gemini-3.5-flash" }).generateContent(prompt);
+        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent(prompt);
         return { success: true, message: (await result.response).text() };
     } catch (err) {
         return { success: false, message: '❌ Lỗi dịch thuật AI: ' + err.message };
@@ -1841,7 +2022,7 @@ ipcMain.handle('docraw', async (event, { filePath, note }) => {
             promptText += `\n\n📌 GHI CHÚ / HƯỚNG DẪN TỪ QUẢN TRỊ VIÊN:\n"${note.trim()}"\nHãy đặc biệt lưu ý và ưu tiên thực hiện theo hướng dẫn này khi phân tích và dịch ảnh!`;
         }
 
-        const result = await genAI.getGenerativeModel({ model: "gemini-3.5-flash" }).generateContent([
+        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent([
             promptText,
             { inlineData: { data: imgBase64, mimeType: mime } }
         ]);
