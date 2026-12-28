@@ -1,15 +1,24 @@
 // ==========================================
-// 🚀 HỆ THỐNG MEOWTIME TOOL - BẢN FULL ĐỒNG BỘ 100% VỚI INDEX.HTML
+// 🚀 HỆ THỐNG MEOWTIME TOOL - BẢN FULL HOÀN CHỈNH (9 TAB + TAB QC RIÊNG)
+//    + TẢI QUA APP GẮN MÃ MỜ CHIA LÀN KHÔNG ĐÈ NHAU (TRANS / CLEAN / TYPE / QC / FIX)
+//    + TAB QC RIÊNG: GIAO DL (MÃ 2525), XEM DL BẢNG PHỤ, TẢI CHỌN LỌC, TRIỆU HỒI QL, NỘP SP + TICK CỘT S
+//    + GHI NHẬT KÝ TẢI ẨN VỀ KÊNH RIÊNG BOSS + KHÓA DRIVE HÀNG LOẠT
 // ==========================================
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
-const https = require('https');
 const { google } = require('googleapis');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 
-// 🟢 Đọc file .env dự phòng cho máy cá nhân (tuyệt đối không ghi đè vào Google Sheets)
+let AdmZip = null;
+try { AdmZip = require('adm-zip'); } catch (e) {}
+
+// Độ mờ của mã truy vết (0.025 là vô hình với mắt thường, soi bằng tool vẫn cực rõ)
+const WATERMARK_OPACITY = 0.025;
+const QC_MANAGER_PASSCODE = '2525';
+const QC_MANAGER_DISCORD_ID = '1258290926661406771';
+
+// 🟢 Đọc file .env dự phòng cho máy cá nhân
 try {
     const envPath = app.isPackaged
         ? path.join(process.resourcesPath, '..', '.env')
@@ -42,45 +51,60 @@ const CONFIG = {
     ID_ROLE_BOSS: "1258290926661406771",
     CHANNEL_DOI_DL: "1514950540151230565",
     CHANNEL_DONE_QC: "1509818144334680126",
+    CHANNEL_QC_GIAO_DL: "1509818144334680126", // Kênh báo giao DL QC & triệu hồi Quản lý QC
     CHANNEL_DONE_FIX: "1492185759971672204",
-    GEMINI_API_KEY: "AQ.Ab8RN6IGEgkKKVA8dmo9LoWQ4VxrNjozFL7lVPL0PQFWCG2bmA"
+    // 🔒 DÁN ID KÊNH DISCORD RIÊNG TƯ (CHỈ BOSS + BOT XEM ĐƯỢC) ĐỂ GHI NHẬT KÝ TẢI ẨN:
+    CHANNEL_LOG_TAI: "1514183971347370025"
 };
 
 process.on('unhandledRejection', e => console.error('\n🚨 [CRASH NGẦM]:', e));
 process.on('uncaughtException', e => console.error('\n🚨 [CRASH TOÀN TẬP]:', e));
 
 let mainWindow = null;
+let watermarkWin = null;
 
 // ==========================================
-// 1. CẤU HÌNH GEMINI AI & HẰNG SỐ HỆ THỐNG
+// 1. HẰNG SỐ CỘT TRÊN GOOGLE SHEETS
 // ==========================================
-let genAI = null;
-if (CONFIG.GEMINI_API_KEY) {
-    try {
-        genAI = new GoogleGenerativeAI((CONFIG.GEMINI_API_KEY || '').trim());
-    } catch (e) {}
-}
-
 global.droppedPool = [];
+
+// Bảng Chính (Bang_Lam_Viec)
 const COL = {
-    TRUYEN: 0, CHAP: 1,
+    TRUYEN: 0,      // Cột A: Tên truyện
+    CHAP: 1,        // Cột B: Chap
+    STATUS: 2,      // Cột C: Trạng thái (Typed / Done QC / Cleaned / ...)
     TRANS: 3, LUONG_TRANS: 4, DL_TRANS: 5, DONE_TRANS: 6, NOTE_TRANS: 7,
     CLEAN: 8, LUONG_CLEAN: 9, DL_CLEAN: 10, DONE_CLEAN: 11, NOTE_CLEAN: 12,
-    TYPE: 13, LUONG_TYPE: 14, DL_TYPE: 15, DONE_TYPE: 16, NOTE_TYPE: 17
+    TYPE: 13, LUONG_TYPE: 14, DL_TYPE: 15, DONE_TYPE: 16, NOTE_TYPE: 17,
+    DONE_QC: 18     // Cột S: Checkbox QC
 };
 
-// Chuẩn khớp 100% với Bảng Thanh_Vien (Cột A -> I)
+// Bảng Thành Viên (Thanh_Vien)
 const COL_TV = {
     EMAIL: 0,       // Cột A: Email
     BIET_DANH: 1,   // Cột B: Biệt Danh
     DISCORD: 2,     // Cột C: Discord ID
-    DISCORD_ID: 2,  // Cột C: Discord ID (Alias)
-    ROLE: 3,        // Cột D: Role
+    DISCORD_ID: 2,  // Cột C: Discord ID
+    ROLE: 3,        // Cột D: Role (chứa "QC" nếu là QC)
     LUONG: 4,       // Cột E: Lương
     XU: 5,          // Cột F: Xu
     NGHI: 6,        // Cột G: Nghỉ
     TRE_DL: 7,      // Cột H: Số Lần Trễ DL
     DOI_DL: 8       // Cột I: Số Lần Dời DL
+};
+
+// Bảng Phụ QLY (MANHWA & MANGA)
+const COL_S2 = {
+    TRUYEN: 1,      // Cột B: TÊN TRUYỆN
+    STATUS: 3,      // Cột D: STATUS
+    CHAP: 4,        // Cột E: CHAP
+    LINK_SP: 5,     // Cột F: LINK SP
+    RAW: 6,         // Cột G: RAW
+    DEADLINE: 7,    // Cột H: DEADLINE (dd/mm)
+    DA_UP: 8,       // Cột I: Đã up
+    NOTE: 9,        // Cột J: NOTE
+    TONG_LOI: 10,   // Cột K: TỔNG LỖI
+    QC_NAME_DEFAULT: 11 // Cột L: NGƯỜI QC (tự tạo tiêu đề L2 nếu chưa có)
 };
 
 const ROLES = ['TRANS', 'CLEAN', 'TYPE'];
@@ -141,6 +165,17 @@ function getCell(r, i) {
     return (!r || i === undefined || r.length <= i || r[i] === undefined || r[i] === null) ? "" : String(r[i]).trim();
 }
 
+function colIndexToLetter(idx) {
+    let letter = '';
+    let n = idx + 1;
+    while (n > 0) {
+        const rem = (n - 1) % 26;
+        letter = String.fromCharCode(65 + rem) + letter;
+        n = Math.floor((n - 1) / 26);
+    }
+    return letter;
+}
+
 function xoaRac(s) {
     return !s ? '' : s.toString().normalize('NFC').toLowerCase().split('(')[0].replace(/[^\p{L}\p{N}]/gu, '');
 }
@@ -151,6 +186,14 @@ function layNgayVN() {
 
 function layChuoiNgay(d) {
     return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+}
+
+function layGioNgayVN() {
+    const d = layNgayVN();
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mm = String(d.getUTCMinutes()).padStart(2, '0');
+    const ss = String(d.getUTCSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss} ${layChuoiNgay(d)}`;
 }
 
 function formatDL(d) {
@@ -188,6 +231,51 @@ function layChapChuan(rows, i) {
         }
     }
     return chap || "(Không rõ)";
+}
+
+// Dựng mảng tên truyện chuẩn xác theo vùng gộp ô (merges) + fallback theo dòng
+function buildSeriesNameArray(rows, merges, seriesColIdx, chapColIdx) {
+    const names = new Array(rows.length).fill("");
+    (merges || []).forEach(m => {
+        if (m.startColumnIndex === seriesColIdx && m.endColumnIndex === seriesColIdx + 1) {
+            const topName = getCell(rows[m.startRowIndex] || [], seriesColIdx);
+            if (topName) {
+                for (let r = m.startRowIndex; r < Math.min(m.endRowIndex, rows.length); r++) {
+                    names[r] = topName;
+                }
+            }
+        }
+    });
+    let run = "";
+    for (let i = 0; i < rows.length; i++) {
+        const direct = getCell(rows[i] || [], seriesColIdx);
+        if (names[i]) {
+            run = names[i];
+        } else if (direct) {
+            names[i] = direct;
+            run = direct;
+        } else if (getCell(rows[i] || [], chapColIdx) !== "") {
+            names[i] = run;
+        } else {
+            run = "";
+        }
+    }
+    return names;
+}
+
+// Tự tìm cột NGƯỜI QC trên Bảng Phụ (mặc định là cột L = index 11)
+function detectSheet2QCCol(rows) {
+    const headerRows = [rows[0] || [], rows[1] || []];
+    for (let col = 0; col < 20; col++) {
+        const h1 = getCell(headerRows[0], col).toLowerCase();
+        const h2 = getCell(headerRows[1], col).toLowerCase();
+        const combined = `${h1} ${h2}`.trim();
+        if (!combined) continue;
+        if (/(người\s*qc|nguoi\s*qc|tên\s*qc|ten\s*qc|^qc$)/i.test(combined)) {
+            return col;
+        }
+    }
+    return COL_S2.QC_NAME_DEFAULT;
 }
 
 function buildRowMap(rows) {
@@ -241,7 +329,7 @@ function checkRoleOnLeave(assigneeStr) {
     return null;
 }
 
-// 🟢 HÀM GỬI DISCORD: BÁO LỖI TRỰC TIẾP LÊN MÀN HÌNH NẾU THẤT BẠI
+// 🟢 HÀM GỬI DISCORD CÔNG KHAI
 async function guiThongBaoDiscord(channelId, content) {
     const token = String(CONFIG.DISCORD_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || '')
         .replace(/^Bot\s+/i, '')
@@ -249,10 +337,7 @@ async function guiThongBaoDiscord(channelId, content) {
     const targetChannel = String(channelId || '').trim();
 
     if (!token) {
-        dialog.showErrorBox(
-            '🚨 Chưa có Discord Bot Token!',
-            'Biến DISCORD_BOT_TOKEN đang bị trống!\n\nHãy dán nốt phần đuôi Token vào dòng 22 (DISCORD_TOKEN_PART_2) trong file main.js rồi bấm Ctrl + S.'
-        );
+        dialog.showErrorBox('🚨 Chưa có Discord Bot Token!', 'Biến DISCORD_BOT_TOKEN đang bị trống trong main.js.');
         return false;
     }
     if (!targetChannel) {
@@ -290,20 +375,12 @@ async function guiThongBaoDiscord(channelId, content) {
             if (!res.ok) {
                 const errText = await res.text();
                 console.error(`❌ [LỖI DISCORD KÊNH ${targetChannel}] (${res.status}):`, errText);
-
                 let loiChiTiet = `Mã lỗi HTTP ${res.status}: ${errText}`;
-                if (res.status === 401) {
-                    loiChiTiet = 'Mã lỗi 401 (Unauthorized): Token Bot Discord đang dùng bị sai hoặc đã bị Discord khóa!\n\n👉 Cách sửa: Vào Discord Developer Portal -> Reset Token -> Copy mã mới chia làm 2 nửa dán vào main.js.';
-                } else if (res.status === 403) {
-                    loiChiTiet = `Mã lỗi 403 (Forbidden): Bot chưa vào Server hoặc chưa được bật quyền "View Channel" (Xem kênh) & "Send Messages" (Gửi tin nhắn) tại kênh ID: ${targetChannel}.`;
-                } else if (res.status === 404) {
-                    loiChiTiet = `Mã lỗi 404 (Not Found): Sai ID Kênh Discord (${targetChannel}) hoặc kênh này đã bị xóa.`;
-                }
-
+                if (res.status === 401) loiChiTiet = 'Mã lỗi 401: Token Bot Discord sai hoặc đã bị khóa.';
+                else if (res.status === 403) loiChiTiet = `Mã lỗi 403: Bot thiếu quyền gửi tin tại kênh ${targetChannel}.`;
+                else if (res.status === 404) loiChiTiet = `Mã lỗi 404: Không tìm thấy kênh ${targetChannel}.`;
                 dialog.showErrorBox('🚨 Không gửi được thông báo Discord!', loiChiTiet);
                 return false;
-            } else {
-                console.log(`✅ [DISCORD] Đã gửi thông báo tới kênh ${targetChannel}`);
             }
         }
         return true;
@@ -311,6 +388,29 @@ async function guiThongBaoDiscord(channelId, content) {
         dialog.showErrorBox('🚨 Lỗi kết nối mạng tới Discord', err.message);
         return false;
     }
+}
+
+// 🔒 HÀM GHI NHẬT KÝ TẢI ẨN (IM LẶNG TUYỆT ĐỐI - KHÔNG POPUP, KHÔNG PING)
+async function ghiNhatKyTaiAn(logContent) {
+    const token = String(CONFIG.DISCORD_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || '')
+        .replace(/^Bot\s+/i, '')
+        .trim();
+    const logChannel = String(CONFIG.CHANNEL_LOG_TAI || '').trim();
+    if (!token || !logChannel || !/^\d+$/.test(logChannel)) return;
+
+    try {
+        await fetch(`https://discord.com/api/v10/channels/${logChannel}/messages`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bot ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                content: String(logContent || '').slice(0, 1950),
+                allowed_mentions: { parse: [] }
+            })
+        });
+    } catch (e) {}
 }
 
 // ==========================================
@@ -357,7 +457,7 @@ async function taiDuLieuHeThong() {
                 nguocThanhVienMap = {};
                 bankDataMap = {};
                 (rM.data.values || []).forEach((r, idx) => {
-                    if (idx === 0) return; // Bỏ qua hàng tiêu đề
+                    if (idx === 0) return;
                     let dId = getCell(r, COL_TV.DISCORD_ID).replace(/['"\s]/g, '');
                     let bD = getCell(r, COL_TV.BIET_DANH);
                     if (dId && bD) {
@@ -365,6 +465,7 @@ async function taiDuLieuHeThong() {
                         nguocThanhVienMap[bD.toLowerCase()] = dId;
                         bankDataMap[dId] = {
                             row: idx + 1,
+                            email: getCell(r, COL_TV.EMAIL).toLowerCase(),
                             role: getCell(r, COL_TV.ROLE),
                             chuoi: 0,
                             ngayCuoi: "",
@@ -413,8 +514,8 @@ async function taiDuLieuHeThong() {
 function createWindow() {
     const appVersion = app.getVersion();
     mainWindow = new BrowserWindow({
-        width: 980,
-        height: 780,
+        width: 1020,
+        height: 820,
         title: `Tool Quản Lý Tiến Độ - Meowtime v${appVersion}`,
         icon: path.join(__dirname, 'icon.ico'),
         webPreferences: {
@@ -431,7 +532,6 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
 
-// 🟢 KHỞI CHẠY APP KHI ELECTRON SẴN SÀNG
 app.whenReady().then(async () => {
     createWindow();
     await taiDuLieuHeThong();
@@ -446,22 +546,20 @@ app.whenReady().then(async () => {
     });
 });
 
+app.on('before-quit', () => {
+    if (watermarkWin && !watermarkWin.isDestroyed()) watermarkWin.destroy();
+});
+
 app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
 });
 
 // ==========================================
-// 6. XỬ LÝ CÁC LỆNH IPC TỪ GIAO DIỆN INDEX.HTML
+// 6. CÁC LỆNH IPC NGHIỆP VỤ CHÍNH (TAB 1 - TAB 7 & TAB 9)
 // ==========================================
-
 ipcMain.handle('get-danh-sach-truyen', async () => {
     if (!isDataLoaded) await taiDuLieuHeThong();
     return danhSachTruyenCache;
-});
-
-ipcMain.handle('get-init-data', async () => {
-    if (!isDataLoaded) await taiDuLieuHeThong();
-    return { success: true, truyenList: danhSachTruyenCache };
 });
 
 ipcMain.handle('reload-data', async () => {
@@ -480,18 +578,9 @@ ipcMain.handle('select-file', async (event, options) => {
     return res.filePaths[0];
 });
 
-ipcMain.handle('select-zip', async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
-        properties: ['openFile'],
-        filters: [{ name: 'ZIP Files', extensions: ['zip', 'rar'] }]
-    });
-    if (res.canceled || res.filePaths.length === 0) return null;
-    return res.filePaths[0];
-});
-
 ipcMain.handle('get-pending-tasks', async (event, arg) => {
     if (!isDataLoaded) await taiDuLieuHeThong();
-    if (!isDataLoaded) return { success: false, message: '❌ Chưa kết nối được với Google Sheets! Vui lòng kiểm tra mạng hoặc bấm Làm mới.' };
+    if (!isDataLoaded) return { success: false, message: '❌ Chưa kết nối được với Google Sheets! Vui lòng kiểm tra mạng.' };
 
     const rawId = typeof arg === 'string' ? arg : (arg && arg.discordId ? arg.discordId : '');
     const cleanId = String(rawId).replace(/['"\s]/g, '');
@@ -518,11 +607,7 @@ ipcMain.handle('get-pending-tasks', async (event, arg) => {
             ROLES.forEach(role => {
                 let cellWorkers = getCell(r, COL[role]).toLowerCase().split(',').map(s => s.trim());
                 let doneVal = getCell(r, COL[`DONE_${role}`]).toLowerCase();
-                if (
-                    cellWorkers.includes(bietDanh.toLowerCase()) &&
-                    doneVal !== 'x' &&
-                    doneVal !== 'true'
-                ) {
+                if (cellWorkers.includes(bietDanh.toLowerCase()) && doneVal !== 'x' && doneVal !== 'true') {
                     let dlStr = getCell(r, COL[`DL_${role}`]);
                     let dlDate = parseDL(dlStr, vnToday);
                     let isOverdue = dlDate ? (vnToday.getTime() > dlDate.getTime()) : false;
@@ -545,7 +630,7 @@ ipcMain.handle('get-pending-tasks', async (event, arg) => {
     }
 });
 
-// --- TAB 1: BÁO DONE & NỘP SẢN PHẨM TÍCH HỢP (PHƯƠNG ÁN 2) ---
+// --- TAB 1: BÁO DONE & NỘP SẢN PHẨM TÍCH HỢP ---
 ipcMain.handle('done', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -559,32 +644,7 @@ ipcMain.handle('done', async (event, payload) => {
         });
         let rowMap = buildRowMap(resWork.data.values || []);
 
-        const tenTruyenRaw = payload.truyen || payload.tentruyen || '';
-        const chapRaw = String(payload.chap || payload.sochap || '').trim();
         let targetIds = payload.taskIds || [];
-
-        // Fallback nếu có gọi kiểu cũ
-        if (targetIds.length === 0 && tenTruyenRaw && chapRaw) {
-            const normTruyen = xoaRac(tenTruyenRaw).substring(0, 50);
-            let chapList = chapRaw.includes('-')
-                ? (function () {
-                    let p = chapRaw.split('-');
-                    let a = [];
-                    for (let c = parseFloat(p[0]); c <= parseFloat(p[1]); c++) a.push(c.toString());
-                    return a;
-                })()
-                : (chapRaw.includes(',') ? chapRaw.split(',').map(s => s.trim()) : [chapRaw]);
-
-            const roleRaw = String(payload.role || payload.vitri || 'CLEAN').toUpperCase();
-            const rolesToDone = (roleRaw === 'EDIT' || roleRaw === 'EDIT_FULL') ? ['CLEAN', 'TYPE'] : [roleRaw];
-
-            for (let c of chapList) {
-                for (let r of rolesToDone) {
-                    targetIds.push(`${normTruyen}_${c.toLowerCase().trim()}_${r.toLowerCase()}`);
-                }
-            }
-        }
-
         if (targetIds.length === 0) {
             return { success: false, message: '❌ Vui lòng tick chọn ít nhất 1 deadline để báo Done!' };
         }
@@ -618,11 +678,10 @@ ipcMain.handle('done', async (event, payload) => {
         if (validTargets.length === 0) {
             return {
                 success: false,
-                message: rD.length > 0 ? rD.join('\n') : '❌ Không tìm thấy Chap tương ứng trên Bảng Làm Việc! Hãy kiểm tra lại.'
+                message: rD.length > 0 ? rD.join('\n') : '❌ Không tìm thấy Chap tương ứng trên Bảng Làm Việc!'
             };
         }
 
-        // 🔒 BẮT BUỘC NỘP SẢN PHẨM KHI BÁO DONE VỊ TRÍ EDIT FULL / CLEAN / TYPE
         let uploadedLinksMsg = [];
         if (requiresProduct) {
             if (!linkInput && !zipFilePath) {
@@ -635,19 +694,13 @@ ipcMain.handle('done', async (event, payload) => {
                 return { success: false, message: '❌ Link Drive phải bắt đầu bằng http!' };
             }
 
-            // Gom nhóm theo từng (Truyện + Chap) để tránh upload trùng lặp khi Edit Full tick cả Clean & Type của cùng 1 chap
             let chapGroups = {};
             for (let t of validTargets) {
                 if (t.role === 'TRANS') continue;
                 let normTr = xoaRac(t.truyenRaw);
                 let gKey = `${normTr}___${t.chap}`;
                 if (!chapGroups[gKey]) {
-                    chapGroups[gKey] = {
-                        normTruyen: normTr,
-                        truyenRaw: t.truyenRaw,
-                        chap: t.chap,
-                        roles: new Set()
-                    };
+                    chapGroups[gKey] = { normTruyen: normTr, truyenRaw: t.truyenRaw, chap: t.chap, roles: new Set() };
                 }
                 chapGroups[gKey].roles.add(t.role);
             }
@@ -657,24 +710,17 @@ ipcMain.handle('done', async (event, payload) => {
             for (let gKey of Object.keys(chapGroups)) {
                 let grp = chapGroups[gKey];
                 let info = thongTinMap[grp.normTruyen];
-                if (!info) {
-                    return { success: false, message: `❌ Không tìm thấy thông tin truyện "${grp.truyenRaw}".` };
-                }
+                if (!info) return { success: false, message: `❌ Không tìm thấy thông tin truyện "${grp.truyenRaw}".` };
 
                 const parentFolderId = extractDriveId(info.linkDrive);
-                if (!parentFolderId) {
-                    return {
-                        success: false,
-                        message: `❌ Cột "Link Drive" của truyện "${info.tenGoc}" đang trống hoặc không hợp lệ.`
-                    };
-                }
+                if (!parentFolderId) return { success: false, message: `❌ Cột "Link Drive" của truyện "${info.tenGoc}" đang trống.` };
 
                 const chapFolderName = `${grp.chap}`;
                 const roleFolderName = (selectedRole === 'EDIT_FULL' || (grp.roles.has('CLEAN') && grp.roles.has('TYPE')))
                     ? 'EDIT'
                     : Array.from(grp.roles)[0];
 
-                let chapFolderId, roleFolderId, roleFolderLink;
+                let chapFolderId, roleFolderId;
                 try {
                     const chapSearch = await uploadDrive.files.list({
                         q: `'${parentFolderId}' in parents and name = '${chapFolderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
@@ -696,14 +742,12 @@ ipcMain.handle('done', async (event, payload) => {
                     });
                     if (roleSearch.data.files && roleSearch.data.files.length > 0) {
                         roleFolderId = roleSearch.data.files[0].id;
-                        roleFolderLink = roleSearch.data.files[0].webViewLink;
                     } else {
                         const folderRole = await uploadDrive.files.create({
                             resource: { name: roleFolderName, mimeType: 'application/vnd.google-apps.folder', parents: [chapFolderId] },
                             fields: 'id, webViewLink'
                         });
                         roleFolderId = folderRole.data.id;
-                        roleFolderLink = folderRole.data.webViewLink;
                     }
                 } catch (err) {
                     return { success: false, message: `❌ Lỗi truy cập/tạo folder Drive: ${err.message}` };
@@ -712,12 +756,11 @@ ipcMain.handle('done', async (event, payload) => {
                 if (zipFilePath) {
                     try {
                         const fileName = path.basename(zipFilePath);
-                        const fileStream = fs.createReadStream(zipFilePath);
                         await uploadDrive.files.create({
                             requestBody: { name: fileName, parents: [roleFolderId] },
-                            media: { mimeType: 'application/zip', body: fileStream }
+                            media: { mimeType: 'application/zip', body: fs.createReadStream(zipFilePath) }
                         });
-                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** [Mở Drive](${roleFolderLink}) *(Đã tải ${fileName} - Acc #${accNum})*`);
+                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** Đã tải **${fileName}** *(Acc #${accNum})*`);
                     } catch (err) {
                         return { success: false, message: `❌ Lỗi tải file zip: ${err.message}` };
                     }
@@ -737,7 +780,7 @@ ipcMain.handle('done', async (event, payload) => {
                         } while (pt);
 
                         if (filesToCopy.length === 0) {
-                            return { success: false, message: `⚠️ Folder nguồn trống hoặc chưa mở quyền xem.\n🔗 Link đích: ${roleFolderLink}` };
+                            return { success: false, message: `⚠️ Folder nguồn trống hoặc chưa mở quyền xem!` };
                         }
 
                         for (let idx = 0; idx < filesToCopy.length; idx++) {
@@ -751,7 +794,7 @@ ipcMain.handle('done', async (event, payload) => {
                             } catch (e) {}
                             await new Promise(r => setTimeout(r, 200));
                         }
-                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** [Mở Drive](${roleFolderLink}) *(Đã copy ${sucC}/${filesToCopy.length} file - Acc #${accNum})*`);
+                        uploadedLinksMsg.push(`📂 **${info.tenGoc} (C.${grp.chap} - ${roleFolderName}):** Đã copy **${sucC}/${filesToCopy.length}** file *(Acc #${accNum})*`);
                     } catch (e) {
                         return { success: false, message: '❌ Lỗi quét file trên Drive.' };
                     }
@@ -759,14 +802,13 @@ ipcMain.handle('done', async (event, payload) => {
             }
         }
 
-        // --- CẬP NHẬT TRẠNG THÁI DONE & TÍNH LƯƠNG LÊN SHEETS ---
         let dU = [], lC = 0, vnToday = layNgayVN(), tTypeList = [], lateCount = 0, doneCount = 0;
 
         for (let target of validTargets) {
             let rI = target.rowIndex;
             let role = target.role;
 
-            dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`DONE_${role}`])}${rI}`, values: [[true]] });
+            dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL[`DONE_${role}`])}${rI}`, values: [[true]] });
             doneCount++;
 
             let info = thongTinMap[xoaRac(target.truyenRaw)];
@@ -782,18 +824,17 @@ ipcMain.handle('done', async (event, payload) => {
             if (dl) {
                 let dp = parseDL(dl, vnToday);
                 if (dp && vnToday.getTime() > dp.getTime()) {
-                    let tS = Math.floor((vnToday.getTime() - dp.getTime()) / 1000);
-                    let d = Math.floor(tS / 86400);
+                    let d = Math.floor(Math.floor((vnToday.getTime() - dp.getTime()) / 1000) / 86400);
                     if (d > 0) { isLate = true; ns = `Trễ ${d} ngày`; lateCount++; }
                 }
             }
-            dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`NOTE_${role}`])}${rI}`, values: [[ns]] });
+            dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL[`NOTE_${role}`])}${rI}`, values: [[ns]] });
             rD.push(`- **[${role}]** ${target.truyenRaw} (C.${target.chap}) - *${ns}*`);
 
             if (isLate && (role === 'TRANS' || role === 'CLEAN')) {
                 if (getCell(target.r, COL.TYPE)) {
                     let dDNext = new Date(vnToday.getTime() + 24 * 3600 * 1000);
-                    dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.DL_TYPE)}${rI}`, values: [[formatDL(dDNext)]] });
+                    dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.DL_TYPE)}${rI}`, values: [[formatDL(dDNext)]] });
                     rD.push(`  ↳ ⏰ *(Trễ Domino)* Dời DL **[TYPE]** sang: **${displayDL(formatDL(dDNext))}**`);
                 }
             }
@@ -820,11 +861,11 @@ ipcMain.handle('done', async (event, payload) => {
             bD.luong += lC;
             bD.treDL += lateCount;
             dU.push(
-                { range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.XU)}${bD.row}`, values: [[bD.xu]] },
-                { range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.LUONG)}${bD.row}`, values: [[bD.luong]] }
+                { range: `Thanh_Vien!${colIndexToLetter(COL_TV.XU)}${bD.row}`, values: [[bD.xu]] },
+                { range: `Thanh_Vien!${colIndexToLetter(COL_TV.LUONG)}${bD.row}`, values: [[bD.luong]] }
             );
             if (lateCount > 0) {
-                dU.push({ range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.TRE_DL)}${bD.row}`, values: [[bD.treDL]] });
+                dU.push({ range: `Thanh_Vien!${colIndexToLetter(COL_TV.TRE_DL)}${bD.row}`, values: [[bD.treDL]] });
             }
         }
 
@@ -835,15 +876,11 @@ ipcMain.handle('done', async (event, payload) => {
 
         let headerAction = requiresProduct ? 'đã **NỘP SẢN PHẨM & BÁO DONE**' : 'đã báo **DONE**';
         let finalMsg = `✅ <@${discordId}> (**${bietDanh}**) ${headerAction}:\n${rD.join('\n')}`;
-        if (uploadedLinksMsg.length > 0) {
-            finalMsg += `\n${uploadedLinksMsg.join('\n')}`;
-        }
+        if (uploadedLinksMsg.length > 0) finalMsg += `\n${uploadedLinksMsg.join('\n')}`;
         finalMsg += `\n💰 Lương: +${lC.toLocaleString()} đ | Xu: +${doneCount * 10}`;
-        if (tTypeList.length > 0) finalMsg += `\n⏩ Mời **Type:** ${tTypeList.join(', ')} nhận việc.`;
+        if (tTypeList.length > 0) finalMsg += `\n⏩ Mời **Type:** ${tTypeList.join(', ')} vào App tải hàng nhận việc.`;
 
-        // 🟢 QUYẾT ĐỊNH KÊNH GỬI DỰA VÀO CỜ HASTRANS ĐÃ QUÉT ĐƯỢC
         const doneChannel = hasTrans ? CONFIG.CHANNEL_DONE_TRANS : CONFIG.CHANNEL_DONE_EDIT;
-
         await guiThongBaoDiscord(doneChannel, finalMsg);
         return { success: true, message: finalMsg };
     } catch (err) {
@@ -851,7 +888,7 @@ ipcMain.handle('done', async (event, payload) => {
     }
 });
 
-// --- TAB 2: THÊM CHAP MỚI (CHAPMOI) ---
+// --- TAB 2: THÊM CHAP MỚI (ẨN LINK DRIVE CÔNG KHAI ĐỂ CHỐNG TUỒN) ---
 ipcMain.handle('chapmoi', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -951,7 +988,7 @@ ipcMain.handle('chapmoi', async (event, payload) => {
         let startDataRow = isNewSeries ? insertIndex + 2 : insertIndex + 1;
 
         if (isNewSeries) {
-            dU.push({ range: `Bang_Lam_Viec!A${startDataRow}`, values: [[info.linkDrive ? `=HYPERLINK("${info.linkDrive}"; "${info.tenGoc}")` : info.tenGoc]] });
+            dU.push({ range: `Bang_Lam_Viec!A${startDataRow}`, values: [[info.tenGoc]] });
         }
 
         for (let k = 0; k < numChaps; k++) {
@@ -989,11 +1026,11 @@ ipcMain.handle('chapmoi', async (event, payload) => {
             requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
         });
 
-        // --- CẮM CHAP BẢNG PHỤ ---
+        // Cắm chap sang Bảng Phụ QLY
         try {
             const sheet2Tab = (info.loai && info.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
             const [resWork2, resSheet2] = await Promise.all([
-                sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID_2, range: `${sheet2Tab}!A1:Z5000` }),
+                sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID_2, range: `${sheet2Tab}!A1:P5000` }),
                 sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID_2, fields: 'sheets(properties(sheetId,title),merges)' })
             ]);
             const rows2 = resWork2.data.values || [];
@@ -1001,18 +1038,15 @@ ipcMain.handle('chapmoi', async (event, payload) => {
             let sheetId2 = sheetData2 ? sheetData2.properties.sheetId : null;
             let liveMerges2 = sheetData2 && sheetData2.merges ? sheetData2.merges.filter(m => m.startColumnIndex === 1 && m.endColumnIndex === 2) : [];
 
-            let startMergeIndex2 = -1, originalMergeEndIndex2 = -1, lastRowOfSeries2 = -1, runningTruyen2 = "";
+            let startMergeIndex2 = -1, originalMergeEndIndex2 = -1, lastRowOfSeries2 = -1;
+            const seriesNames2 = buildSeriesNameArray(rows2, liveMerges2, COL_S2.TRUYEN, COL_S2.CHAP);
             let realLastRow2 = 1;
-            for (let i = rows2.length - 1; i >= 1; i--) {
-                if (getCell(rows2[i], 1) !== "" || getCell(rows2[i], 4) !== "") { realLastRow2 = i; break; }
+            for (let i = rows2.length - 1; i >= 2; i--) {
+                if (getCell(rows2[i], COL_S2.TRUYEN) !== "" || getCell(rows2[i], COL_S2.CHAP) !== "") { realLastRow2 = i; break; }
             }
 
-            for (let i = 1; i <= realLastRow2; i++) {
-                let r = rows2[i] || [];
-                if (getCell(r, 1) !== "") runningTruyen2 = getCell(r, 1);
-                else if (getCell(r, 4) === "") runningTruyen2 = "";
-
-                if (runningTruyen2 !== "" && xoaRac(runningTruyen2) === tenTruyenInput) {
+            for (let i = 2; i <= realLastRow2; i++) {
+                if (seriesNames2[i] && xoaRac(seriesNames2[i]) === tenTruyenInput) {
                     let inMerge = liveMerges2.find(m => i >= m.startRowIndex && i < m.endRowIndex);
                     if (startMergeIndex2 === -1 && inMerge) {
                         startMergeIndex2 = inMerge.startRowIndex;
@@ -1021,12 +1055,12 @@ ipcMain.handle('chapmoi', async (event, payload) => {
                         startMergeIndex2 = i;
                         originalMergeEndIndex2 = i + 1;
                     }
-                    if (getCell(r, 4) !== "") lastRowOfSeries2 = i;
+                    if (getCell(rows2[i], COL_S2.CHAP) !== "") lastRowOfSeries2 = i;
                 }
             }
 
             let isNewSeries2 = (startMergeIndex2 === -1 && lastRowOfSeries2 === -1);
-            let insertIndex2 = isNewSeries2 ? realLastRow2 + 1 : lastRowOfSeries2 + 1;
+            let insertIndex2 = isNewSeries2 ? realLastRow2 + 1 : (lastRowOfSeries2 !== -1 ? lastRowOfSeries2 + 1 : startMergeIndex2);
             let reqs2 = [];
 
             if (sheetId2 !== null) {
@@ -1075,9 +1109,10 @@ ipcMain.handle('chapmoi', async (event, payload) => {
         let tagTransStr = transLeave ? `Trống (*${transLeave.name} nghỉ*)` : getTag(info.transChinh);
         let tagCleanStr = info.cleanChinh ? (cleanLeave ? `Trống (*${cleanLeave.name} nghỉ*)` : getTag(info.cleanChinh)) : "Chờ";
         let tagTypeStr = info.typeChinh ? (typeLeave ? `Trống (*${typeLeave.name} nghỉ*)` : getTag(info.typeChinh)) : "Chờ";
-        let rawLinkStr = info.linkDrive ? `\n\n🔗 [Nhấn vào đây để tải RAW](${info.linkDrive})` : "";
         let showDL = (f, l) => numChaps > 1 ? `${displayDL(f)} ➡️ ${displayDL(l)}` : `${displayDL(f)}`;
-        let replyMsg = `🎉 **CẬP NHẬT CHAP MỚI** 🎉\n🎬 **${info.tenGoc}** vừa ra lò Chap: **${chapList.join(', ')}**!\n\n🎯 **GỌI TÊN NHẬN HÀNG:**\n- Trans: ${tagTransStr} (DL: **${showDL(dlFirstTr, dlLastTr)}**)\n- Clean: ${tagCleanStr} (DL: **${showDL(dlFirstCl, dlLastCl)}** - Cùng hạn Trans)\n- Type: ${tagTypeStr} (DL: **${showDL(dlFirstTy, dlLastTy)}** - Lệch 1 ngày)${rawLinkStr}\n\n*(Đã thêm ${numChaps} chap vào hệ thống)*`;
+
+        let replyMsg = `🎉 **CẬP NHẬT CHAP MỚI** 🎉\n🎬 **${info.tenGoc}** vừa ra lò Chap: **${chapList.join(', ')}**!\n\n🎯 **GỌI TÊN NHẬN HÀNG:**\n- Trans: ${tagTransStr} (DL: **${showDL(dlFirstTr, dlLastTr)}**)\n- Clean: ${tagCleanStr} (DL: **${showDL(dlFirstCl, dlLastCl)}** - Cùng hạn Trans)\n- Type: ${tagTypeStr} (DL: **${showDL(dlFirstTy, dlLastTy)}** - Lệch 1 ngày)\n\n📥 *Vào **Meowtime Tool → Tab 5 (Deadline)** để tải RAW / CLEAN về máy!*\n*(Đã thêm ${numChaps} chap vào hệ thống)*`;
+
         await guiThongBaoDiscord(CONFIG.CHANNEL_NEW_CHAP, replyMsg);
         return { success: true, message: replyMsg };
     } catch (err) {
@@ -1085,7 +1120,7 @@ ipcMain.handle('chapmoi', async (event, payload) => {
     }
 });
 
-// --- TAB 3 & QC/FIX TAB 1: NỘP SẢN PHẨM (Tích hợp hoàn chỉnh Drive cho Trans, Clean, Type, Edit, QC và FIX) ---
+// --- NỘP SẢN PHẨM CHO QC (TAB 8) & FIX (TAB 1) ---
 ipcMain.handle('nopsanpham', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -1105,7 +1140,6 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
         if (!thongTin) return { success: false, message: '❌ Không tìm thấy thông tin truyện.' };
 
         let msgUpload = "";
-
         if (!linkInput && !zipFilePath) return { success: false, message: '❌ Vui lòng dán Link Drive hoặc chọn File Zip!' };
         if (linkInput && !linkInput.startsWith('http')) return { success: false, message: '❌ Link phải bắt đầu bằng http!' };
 
@@ -1118,7 +1152,6 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
         const roleFolderName = viTriInput === 'QC' ? 'QC' : (viTriInput === 'FIX' ? 'FIX' : viTriInput.toUpperCase());
 
         try {
-            // 1. Tạo/Tìm Folder Chap
             const chapSearch = await uploadDrive.files.list({
                 q: `'${parentFolderId}' in parents and name = '${chapFolderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
                 fields: 'files(id)'
@@ -1133,7 +1166,6 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
                 chapFolderId = folder.data.id;
             }
 
-            // 2. Tạo/Tìm Folder Role con (TRANS, CLEAN, QC, FIX...)
             const roleSearch = await uploadDrive.files.list({
                 q: `'${chapFolderId}' in parents and name = '${roleFolderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
                 fields: 'files(id, webViewLink)'
@@ -1153,14 +1185,12 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
             return { success: false, message: `❌ Lỗi truy cập/tạo folder Drive: ${err.message}` };
         }
 
-        // 3. Tiến hành Copy Link Drive HOẶC Upload File Zip vào folder Role
         if (zipFilePath) {
             try {
                 const fileName = path.basename(zipFilePath);
-                const fileStream = fs.createReadStream(zipFilePath);
                 await uploadDrive.files.create({
                     requestBody: { name: fileName, parents: [roleFolderId] },
-                    media: { mimeType: 'application/zip', body: fileStream }
+                    media: { mimeType: 'application/zip', body: fs.createReadStream(zipFilePath) }
                 });
                 msgUpload = `✅ **NỘP SẢN PHẨM THÀNH CÔNG!**\n🤖 Đã tải **${fileName}** vào thư mục **${roleFolderName}**.\n🛡️ *(Acc Upload #${accNum})*\n🔗 Link: ${roleFolderLink}`;
             } catch (err) {
@@ -1202,97 +1232,144 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
             }
         }
 
-        // Tùy chỉnh thông báo nếu là FIX
         if (viTriInput === 'FIX') {
             msgUpload = `🔧 **ĐÃ FIX XONG:** Đã nộp sản phẩm vào thư mục **FIX** cho **${thongTin.tenGoc} - Chap ${chapInput}**.\n🔗 Link: ${roleFolderLink}`;
         }
 
-        // 4. Xử lý riêng cho vị trí QC: gắn link vào Bảng Phụ
         if (viTriInput === 'QC') {
-            const sheet2Tab = (thongTin.loai && thongTin.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
-            const [resWork2, resSheet2] = await Promise.all([
-                sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID_2, range: `${sheet2Tab}!A1:Z5000` }),
-                sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID_2 })
-            ]);
-
-            const rows2 = resWork2.data.values || [];
-            let targetRow = -1, currentDlStr = "", runningTruyen2 = "";
-            for (let i = 2; i < rows2.length; i++) {
-                let r = rows2[i] || [];
-                if (getCell(r, 1) !== "") runningTruyen2 = getCell(r, 1);
-                else if (getCell(r, 4) === "") runningTruyen2 = "";
-                if (xoaRac(runningTruyen2) === tenTruyenInput && getCell(r, 4) === chapInput) {
-                    targetRow = i;
-                    currentDlStr = getCell(r, 7);
-                    break;
-                }
-            }
-
-            if (targetRow !== -1) {
-                let linkGon = `=HYPERLINK("${roleFolderLink}"; "Chap ${chapInput}")`;
-                let updateValues = [{ range: `${sheet2Tab}!F${targetRow + 1}`, values: [[linkGon]] }];
-                if (noteInput !== '') updateValues.push({ range: `${sheet2Tab}!J${targetRow + 1}`, values: [[noteInput]] });
-
-                await sheets.spreadsheets.values.batchUpdate({
+            // 1. Gắn link & tô màu Bảng Phụ QLY (ưu tiên tab theo loại truyện, có quét dự phòng tab còn lại)
+            try {
+                const preferredTab = (thongTin.loai && thongTin.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
+                const tabOrder = preferredTab === 'MANGA' ? ['MANGA', 'MANHWA'] : ['MANHWA', 'MANGA'];
+                const resSheet2 = await sheets.spreadsheets.get({
                     spreadsheetId: SPREADSHEET_ID_2,
-                    requestBody: { valueInputOption: 'USER_ENTERED', data: updateValues }
+                    fields: 'sheets(properties(sheetId,title),merges)'
                 });
 
-                let vnToday = layNgayVN(), noteText = "", isLate = false;
-                let pureDlStr = currentDlStr.split(' ')[0];
-                let dlDate = parseDL(pureDlStr, vnToday);
-                if (dlDate) {
-                    let diffTime = vnToday.getTime() - dlDate.getTime();
-                    if (diffTime > 0) {
-                        let d = Math.floor(Math.floor(diffTime / 1000) / 86400);
-                        if (d > 0) { isLate = true; noteText = `Trễ ${d} ngày`; }
-                        else noteText = "Đúng hạn";
-                    } else noteText = "Đúng hạn";
-                } else noteText = pureDlStr;
+                let foundTab = null, targetRow = -1, currentDlStr = "";
+                for (const tabName of tabOrder) {
+                    const s2Data = resSheet2.data.sheets.find(s => s.properties.title === tabName);
+                    if (!s2Data) continue;
+                    const resWork2 = await sheets.spreadsheets.values.get({
+                        spreadsheetId: SPREADSHEET_ID_2,
+                        range: `${tabName}!A1:P5000`
+                    });
+                    const rows2 = resWork2.data.values || [];
+                    const seriesNames2 = buildSeriesNameArray(rows2, s2Data.merges, COL_S2.TRUYEN, COL_S2.CHAP);
 
-                if (isLate) {
-                    let bD = bankDataMap[discordId];
-                    if (bD) {
-                        bD.treDL += 1;
-                        await sheets.spreadsheets.values.update({
-                            spreadsheetId: CONFIG.SPREADSHEET_ID,
-                            range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.TRE_DL)}${bD.row}`,
-                            valueInputOption: 'USER_ENTERED',
-                            requestBody: { values: [[bD.treDL]] }
+                    for (let i = 2; i < rows2.length; i++) {
+                        const r = rows2[i] || [];
+                        if (seriesNames2[i] && xoaRac(seriesNames2[i]) === tenTruyenInput && getCell(r, COL_S2.CHAP).toLowerCase() === chapInput.toLowerCase()) {
+                            foundTab = tabName;
+                            targetRow = i;
+                            currentDlStr = getCell(r, COL_S2.DEADLINE);
+                            break;
+                        }
+                    }
+                    if (targetRow !== -1) break;
+                }
+
+                if (targetRow !== -1 && foundTab) {
+                    let linkGon = `=HYPERLINK("${roleFolderLink}"; "Chap ${chapInput}")`;
+                    let updateValues = [{ range: `${foundTab}!F${targetRow + 1}`, values: [[linkGon]] }];
+                    if (noteInput !== '') updateValues.push({ range: `${foundTab}!J${targetRow + 1}`, values: [[noteInput]] });
+
+                    await sheets.spreadsheets.values.batchUpdate({
+                        spreadsheetId: SPREADSHEET_ID_2,
+                        requestBody: { valueInputOption: 'USER_ENTERED', data: updateValues }
+                    });
+
+                    let vnToday = layNgayVN(), noteText = "", isLate = false;
+                    let pureDlStr = currentDlStr.split(' ')[0];
+                    let dlDate = parseDL(pureDlStr, vnToday);
+                    if (dlDate) {
+                        let diffTime = vnToday.getTime() - dlDate.getTime();
+                        if (diffTime > 0) {
+                            let d = Math.floor(Math.floor(diffTime / 1000) / 86400);
+                            if (d > 0) { isLate = true; noteText = `Trễ ${d} ngày`; }
+                            else noteText = "Đúng hạn";
+                        } else noteText = "Đúng hạn";
+                    } else noteText = pureDlStr || "Đúng hạn";
+
+                    if (isLate) {
+                        let bD = bankDataMap[discordId];
+                        if (bD) {
+                            bD.treDL += 1;
+                            await sheets.spreadsheets.values.update({
+                                spreadsheetId: CONFIG.SPREADSHEET_ID,
+                                range: `Thanh_Vien!${colIndexToLetter(COL_TV.TRE_DL)}${bD.row}`,
+                                valueInputOption: 'USER_ENTERED',
+                                requestBody: { values: [[bD.treDL]] }
+                            });
+                        }
+                    }
+
+                    let s2SheetData = resSheet2.data.sheets.find(s => s.properties.title === foundTab);
+                    if (s2SheetData) {
+                        let bgColor = isLate ? { red: 0.957, green: 0.8, blue: 0.8 } : { red: 0.85, green: 0.917, blue: 0.827 };
+                        await sheets.spreadsheets.batchUpdate({
+                            spreadsheetId: SPREADSHEET_ID_2,
+                            requestBody: {
+                                requests: [{
+                                    repeatCell: {
+                                        range: { sheetId: s2SheetData.properties.sheetId, startRowIndex: targetRow, endRowIndex: targetRow + 1, startColumnIndex: 4, endColumnIndex: 5 },
+                                        cell: { userEnteredFormat: { backgroundColor: bgColor } },
+                                        fields: "userEnteredFormat.backgroundColor"
+                                    }
+                                }]
+                            }
                         });
+                    }
+                    msgUpload += `\n📌 Đã gắn link Bảng Quản Lý (${foundTab}): **${isLate ? "🔴 " + noteText : "🟢 Đúng hạn"}**`;
+                    if (noteInput) msgUpload += `\n📝 Ghi chú: ${noteInput}`;
+                }
+            } catch (errS2) {
+                msgUpload += `\n⚠️ Lỗi cập nhật Bảng Phụ: ${errS2.message}`;
+            }
+
+            // 2. Tự động tick checkbox cột S (QC) trên Bang_Lam_Viec
+            try {
+                const [resWorkMain, resSheetMain] = await Promise.all([
+                    sheets.spreadsheets.values.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, range: 'Bang_Lam_Viec!A1:S5000' }),
+                    sheets.spreadsheets.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, fields: 'sheets(properties(sheetId,title),merges)' })
+                ]);
+                const mainRows = resWorkMain.data.values || [];
+                const mainSheetMeta = resSheetMain.data.sheets.find(s => s.properties.title === 'Bang_Lam_Viec');
+                const seriesNamesMain = buildSeriesNameArray(mainRows, mainSheetMeta ? mainSheetMeta.merges : [], COL.TRUYEN, COL.CHAP);
+                const normChapKey = chapInput.toLowerCase().trim();
+                let qcRowIndex = -1;
+
+                for (let i = 1; i < mainRows.length; i++) {
+                    if (seriesNamesMain[i] && xoaRac(seriesNamesMain[i]) === tenTruyenInput) {
+                        const cVal = getCell(mainRows[i], COL.CHAP).toLowerCase().trim();
+                        if (cVal === normChapKey) {
+                            qcRowIndex = i + 1;
+                            break;
+                        }
                     }
                 }
 
-                let s2SheetData = resSheet2.data.sheets.find(s => s.properties.title === sheet2Tab);
-                if (s2SheetData) {
-                    let bgColor = isLate ? { red: 0.957, green: 0.8, blue: 0.8 } : { red: 0.85, green: 0.917, blue: 0.827 };
-                    await sheets.spreadsheets.batchUpdate({
-                        spreadsheetId: SPREADSHEET_ID_2,
-                        requestBody: {
-                            requests: [{
-                                repeatCell: {
-                                    range: { sheetId: s2SheetData.properties.sheetId, startRowIndex: targetRow, endRowIndex: targetRow + 1, startColumnIndex: 4, endColumnIndex: 5 },
-                                    cell: { userEnteredFormat: { backgroundColor: bgColor } },
-                                    fields: "userEnteredFormat.backgroundColor"
-                                }
-                            }]
-                        }
+                if (qcRowIndex !== -1) {
+                    const qcColLetter = colIndexToLetter(COL.DONE_QC); // Cột S
+                    await sheets.spreadsheets.values.update({
+                        spreadsheetId: CONFIG.SPREADSHEET_ID,
+                        range: `Bang_Lam_Viec!${qcColLetter}${qcRowIndex}`,
+                        valueInputOption: 'USER_ENTERED',
+                        requestBody: { values: [[true]] }
                     });
+                    msgUpload += `\n☑️ Đã tự động tick **QC (Cột S — Dòng ${qcRowIndex})** trên Bảng Làm Việc!`;
+                } else {
+                    msgUpload += `\n⚠️ Không tìm thấy dòng **${thongTin.tenGoc} - Chap ${chapInput}** trên Bang_Lam_Viec để tick cột S.`;
                 }
-                msgUpload += `\n📌 Đã gắn link Bảng Quản Lý (${sheet2Tab}): **${isLate ? "🔴 " + noteText : "🟢 Đúng hạn"}**`;
-                if (noteInput) msgUpload += `\n📝 Ghi chú: ${noteInput}`;
+            } catch (errTick) {
+                msgUpload += `\n⚠️ Lỗi tự tick cột S trên Bang_Lam_Viec: ${errTick.message}`;
             }
         }
 
-        // 5. PHÂN LUỒNG KÊNH DISCORD
         let targetChannel = CONFIG.CHANNEL_DONE_EDIT;
-        if (viTriInput === 'TRANS') {
-            targetChannel = CONFIG.CHANNEL_DONE_TRANS;
-        } else if (viTriInput === 'QC') {
-            targetChannel = CONFIG.CHANNEL_DONE_QC;
-        } else if (viTriInput === 'FIX') {
-            targetChannel = CONFIG.CHANNEL_DONE_FIX || '1492185759971672204';
-        }
+        if (viTriInput === 'TRANS') targetChannel = CONFIG.CHANNEL_DONE_TRANS;
+        else if (viTriInput === 'QC') targetChannel = CONFIG.CHANNEL_DONE_QC;
+        else if (viTriInput === 'FIX') targetChannel = CONFIG.CHANNEL_DONE_FIX || '1492185759971672204';
 
         await guiThongBaoDiscord(targetChannel, `📦 <@${discordId}> (**${bietDanh}**) vừa nộp sản phẩm **[${viTriInput}]** truyện **${thongTin.tenGoc} - Chap ${chapInput}**:\n` + msgUpload);
         return { success: true, message: msgUpload };
@@ -1301,7 +1378,7 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
     }
 });
 
-// --- TAB 4: NHẬN VIỆC RANDOM (NHANVIEC) ---
+// --- TAB 3: NHẬN VIỆC RANDOM & KHO HÀNG DROP ---
 ipcMain.handle('nhanviec', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -1334,17 +1411,15 @@ ipcMain.handle('nhanviec', async (event, payload) => {
             if (getCell(r, 0) !== "") runningTruyen = getCell(r, 0);
             else if (getCell(r, 1) === "" && getCell(r, 3) === "" && getCell(r, 8) === "" && getCell(r, 13) === "") runningTruyen = "";
 
-            if (!runningTruyen) continue;
-            if (getCell(r, COL.CHAP) === "") continue;
-
+            if (!runningTruyen || getCell(r, COL.CHAP) === "") continue;
             const thongTin = thongTinMap[xoaRac(runningTruyen)];
             if (!thongTin) continue;
             if (loai !== 'all' && (!thongTin.loai || !thongTin.loai.toLowerCase().includes(loai))) continue;
 
             let chap = getCell(r, COL.CHAP);
-            let dTr = getCell(r, COL.DONE_TRANS).toLowerCase(); let isDoneTrans = (dTr === 'true' || dTr === 'x');
-            let dCl = getCell(r, COL.DONE_CLEAN).toLowerCase(); let isDoneClean = (dCl === 'true' || dCl === 'x');
-            let dTy = getCell(r, COL.DONE_TYPE).toLowerCase();  let isDoneType  = (dTy === 'true' || dTy === 'x');
+            let isDoneTrans = ['true', 'x'].includes(getCell(r, COL.DONE_TRANS).toLowerCase());
+            let isDoneClean = ['true', 'x'].includes(getCell(r, COL.DONE_CLEAN).toLowerCase());
+            let isDoneType  = ['true', 'x'].includes(getCell(r, COL.DONE_TYPE).toLowerCase());
 
             if (viTri.startsWith('TRANS')) {
                 if (getCell(r, COL.TRANS) !== "" || isDoneTrans) continue;
@@ -1422,11 +1497,9 @@ ipcMain.handle('nhanviec', async (event, payload) => {
         let dU = [], rD = [];
         for (let job of jobsFound) {
             job.roles.forEach((role, idx) => {
-                dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[role])}${job.rI}`, values: [[bietDanh]] });
-                dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['LUONG_' + role])}${job.rI}`, values: [[job.luong[idx]]] });
-                if (job.dls[idx]) {
-                    dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['DL_' + role])}${job.rI}`, values: [[job.dls[idx]]] });
-                }
+                dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL[role])}${job.rI}`, values: [[bietDanh]] });
+                dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL['LUONG_' + role])}${job.rI}`, values: [[job.luong[idx]]] });
+                if (job.dls[idx]) dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL['DL_' + role])}${job.rI}`, values: [[job.dls[idx]]] });
             });
             let roleName = job.roles.length === 2 ? 'EDIT FULL' : job.roles[0];
             let dlDisplay = job.dls[0] ? displayDL(job.dls[0]) : "Chưa có hạn";
@@ -1438,7 +1511,7 @@ ipcMain.handle('nhanviec', async (event, payload) => {
             requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
         });
 
-        let replyMsg = `✅ **BỐC VIỆC THÀNH CÔNG (${bietDanh}):**\n${rD.join('\n')}`;
+        let replyMsg = `✅ **BỐC VIỆC THÀNH CÔNG (${bietDanh}):**\n${rD.join('\n')}\n\n📥 Vào **Tab 5 (Deadline)** để tải tài liệu về máy làm việc nhé!`;
         if (isRedirectedToType) {
             replyMsg = `⚠️ **HỆ THỐNG ĐIỀU HƯỚNG:** Đang có chap tồn kho Type, sếp được đẩy sang nhận Type để giải quyết hàng tồn nhé!\n\n` + replyMsg;
         }
@@ -1449,7 +1522,96 @@ ipcMain.handle('nhanviec', async (event, payload) => {
     }
 });
 
-// --- TAB 5: XIN NGHỈ PHÉP & KHO HÀNG DROP ---
+ipcMain.handle('get-dropped-tasks', async () => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const resWork = await sheets.spreadsheets.values.get({
+            spreadsheetId: CONFIG.SPREADSHEET_ID,
+            range: 'Bang_Lam_Viec!A1:Z5000'
+        });
+        const rows = resWork.data.values || [];
+        let droppedList = [];
+        let runningTruyen = "";
+
+        for (let i = 1; i < rows.length; i++) {
+            let r = rows[i] || [];
+            if (getCell(r, 0) !== "") runningTruyen = getCell(r, 0);
+            else if (!getCell(r, 1) && !getCell(r, 3) && !getCell(r, 8) && !getCell(r, 13)) runningTruyen = "";
+            if (!runningTruyen) continue;
+
+            let chap = getCell(r, COL.CHAP);
+            if (!chap) continue;
+
+            ROLES.forEach(role => {
+                let worker = getCell(r, COL[role]);
+                let doneVal = getCell(r, COL[`DONE_${role}`]).toLowerCase();
+                if (worker === "" && doneVal !== 'true' && doneVal !== 'x') {
+                    droppedList.push({
+                        id: `${xoaRac(runningTruyen).substring(0, 50)}_${String(chap).toLowerCase().trim()}_${role.toLowerCase()}_${i + 1}`,
+                        rowIndex: i + 1,
+                        role: role,
+                        truyenRaw: runningTruyen,
+                        chap: chap,
+                        dlStr: getCell(r, COL[`DL_${role}`]) || 'Chưa có'
+                    });
+                }
+            });
+        }
+
+        global.currentDropList = droppedList;
+        return { success: true, tasks: droppedList };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi quét kho Drop: ' + err.message };
+    }
+});
+
+ipcMain.handle('nhan-drop', async (event, { discordId, selectedIds }) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleanId = String(discordId || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[cleanId];
+        if (!bietDanh) return { success: false, message: 'Lỗi: ID Discord chưa được đăng ký!' };
+
+        let pool = (global.currentDropList && global.currentDropList.length > 0) ? global.currentDropList : global.droppedPool;
+        let pickedRaw = pool.filter(t => (selectedIds || []).includes(t.id));
+
+        if (pickedRaw.length === 0) {
+            return { success: false, message: '❌ Không tìm thấy dữ liệu chap trong kho Drop! Vui lòng bấm quét lại.' };
+        }
+
+        let dlStr = formatDL(new Date(layNgayVN().getTime() + 24 * 3600 * 1000));
+        let dataToUpdateJob = [], resultStrs = [];
+
+        for (let p of pickedRaw) {
+            let tInfo = thongTinMap[xoaRac(p.truyenRaw)] || {};
+            let salaryVal = p.role === 'TRANS' ? (tInfo.luongTrans || 0) : (p.role === 'CLEAN' ? (tInfo.luongClean || 0) : (tInfo.luongType || 0));
+
+            dataToUpdateJob.push(
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL[p.role])}${p.rowIndex}`, values: [[bietDanh]] },
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL['LUONG_' + p.role])}${p.rowIndex}`, values: [[salaryVal]] },
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL['DL_' + p.role])}${p.rowIndex}`, values: [[dlStr]] }
+            );
+            resultStrs.push(`- **[${p.role}]** ${p.truyenRaw} (Chap ${p.chap})`);
+        }
+
+        await sheets.spreadsheets.values.batchUpdate({
+            spreadsheetId: CONFIG.SPREADSHEET_ID,
+            requestBody: { valueInputOption: 'USER_ENTERED', data: dataToUpdateJob }
+        });
+
+        let notifyMsg = `⚡ <@${cleanId}> (**${bietDanh}**) vừa hốt thành công các job Drop:\n${resultStrs.join('\n')}\n📅 Hạn DL mới: **${displayDL(dlStr)}**`;
+        await guiThongBaoDiscord(CONFIG.CHANNEL_NHAN_DEADLINE, notifyMsg);
+
+        return {
+            success: true,
+            message: `✅ **${bietDanh}** đã hốt thành công:\n${resultStrs.join('\n')}\n📅 Hạn DL mới: **${displayDL(dlStr)}**\n\n📥 Vào **Tab 5 (Deadline)** để tải tài liệu về máy!`
+        };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi nhận hàng Drop: ' + err.message };
+    }
+});
+
+// --- TAB 4: XIN NGHỈ PHÉP ---
 ipcMain.handle('xinnghi', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -1468,7 +1630,7 @@ ipcMain.handle('xinnghi', async (event, payload) => {
 
         await sheets.spreadsheets.values.update({
             spreadsheetId: CONFIG.SPREADSHEET_ID,
-            range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.NGHI)}${bData.row}`,
+            range: `Thanh_Vien!${colIndexToLetter(COL_TV.NGHI)}${bData.row}`,
             valueInputOption: 'USER_ENTERED',
             requestBody: { values: [[ngayVe]] }
         });
@@ -1478,8 +1640,7 @@ ipcMain.handle('xinnghi', async (event, payload) => {
             spreadsheetId: CONFIG.SPREADSHEET_ID,
             range: 'Bang_Lam_Viec!A1:Z5000'
         });
-        const rows = resWork.data.values || [];
-        let rowMap = buildRowMap(rows);
+        let rowMap = buildRowMap(resWork.data.values || []);
         let dU = [], droppedTasks = [];
 
         for (let t of droppedListFromUI) {
@@ -1488,19 +1649,16 @@ ipcMain.handle('xinnghi', async (event, payload) => {
             let rI = rowMap[`${xoaRac(taskObj.truyenRaw).substring(0, 50)}_${String(taskObj.chap).toLowerCase().trim()}`] || taskObj.rowIndex;
 
             droppedTasks.push({
-                id: taskObj.id,
-                rowIndex: rI,
-                role: taskObj.role,
-                truyenRaw: taskObj.truyenRaw,
-                chap: taskObj.chap,
+                id: taskObj.id, rowIndex: rI, role: taskObj.role,
+                truyenRaw: taskObj.truyenRaw, chap: taskObj.chap,
                 leaveInfo: { name: bietDanh, date: ngayVe }
             });
 
             dU.push(
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[taskObj.role])}${rI}`, values: [[""]] },
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['LUONG_' + taskObj.role])}${rI}`, values: [[""]] },
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['DL_' + taskObj.role])}${rI}`, values: [[""]] },
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`NOTE_${taskObj.role}`])}${rI}`, values: [[""]] }
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL[taskObj.role])}${rI}`, values: [[""]] },
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL['LUONG_' + taskObj.role])}${rI}`, values: [[""]] },
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL['DL_' + taskObj.role])}${rI}`, values: [[""]] },
+                { range: `Bang_Lam_Viec!${colIndexToLetter(COL[`NOTE_${taskObj.role}`])}${rI}`, values: [[""]] }
             );
         }
 
@@ -1536,108 +1694,7 @@ ipcMain.handle('xinnghi', async (event, payload) => {
     }
 });
 
-// --- 1. KHO HÀNG DROP: Quét và lưu vào bộ nhớ tạm toàn cục ---
-ipcMain.handle('get-dropped-tasks', async () => {
-    try {
-        if (!isDataLoaded) await taiDuLieuHeThong();
-        const resWork = await sheets.spreadsheets.values.get({
-            spreadsheetId: CONFIG.SPREADSHEET_ID,
-            range: 'Bang_Lam_Viec!A1:Z5000'
-        });
-        const rows = resWork.data.values || [];
-        let droppedList = [];
-        let runningTruyen = "";
-
-        for (let i = 1; i < rows.length; i++) {
-            let r = rows[i] || [];
-            if (getCell(r, 0) !== "") runningTruyen = getCell(r, 0);
-            else if (!getCell(r, 1) && !getCell(r, 3) && !getCell(r, 8) && !getCell(r, 13)) runningTruyen = "";
-            if (!runningTruyen) continue;
-            
-            let chap = getCell(r, COL.CHAP);
-            if (!chap || chap === "") continue;
-
-            ROLES.forEach(role => {
-                let worker = getCell(r, COL[role]);
-                let doneVal = getCell(r, COL[`DONE_${role}`]).toLowerCase();
-                let isDone = (doneVal === 'true' || doneVal === 'x');
-
-                if (worker === "" && !isDone) {
-                    let dlStr = getCell(r, COL[`DL_${role}`]);
-                    droppedList.push({
-                        id: `${xoaRac(runningTruyen).substring(0, 50)}_${String(chap).toLowerCase().trim()}_${role.toLowerCase()}_${i + 1}`,
-                        rowIndex: i + 1,
-                        role: role,
-                        truyenRaw: runningTruyen,
-                        chap: chap,
-                        dlStr: dlStr || 'Chưa có'
-                    });
-                }
-            });
-        }
-
-        global.currentDropList = droppedList;
-        return { success: true, tasks: droppedList };
-    } catch (err) {
-        return { success: false, message: '❌ Lỗi quét kho Drop: ' + err.message };
-    }
-});
-
-// --- HỐT HÀNG DROP: Điền tên lên Sheets và bắn thông báo lên kênh Nhận Deadline ---
-ipcMain.handle('nhan-drop', async (event, { discordId, selectedIds }) => {
-    try {
-        if (!isDataLoaded) await taiDuLieuHeThong();
-        const cleanId = String(discordId || '').replace(/['"\s]/g, '');
-        const bietDanh = thanhVienMap[cleanId];
-        if (!bietDanh) return { success: false, message: 'Lỗi: ID Discord chưa được đăng ký!' };
-
-        let pool = (global.currentDropList && global.currentDropList.length > 0) ? global.currentDropList : global.droppedPool;
-        
-        let pickedRaw = [];
-        pool.forEach(t => {
-            if ((selectedIds || []).includes(t.id)) {
-                pickedRaw.push(t);
-            }
-        });
-
-        if (pickedRaw.length === 0) {
-            return { success: false, message: '❌ Không tìm thấy dữ liệu chap trong kho Drop! Vui lòng bấm "Xem Hàng Đang Drop" lại trước khi hốt.' };
-        }
-
-        let dlStr = formatDL(new Date(layNgayVN().getTime() + 24 * 3600 * 1000));
-        let dataToUpdateJob = [], resultStrs = [];
-
-        for (let p of pickedRaw) {
-            let tInfo = thongTinMap[xoaRac(p.truyenRaw)] || {};
-            let salaryVal = p.role === 'TRANS' ? (tInfo.luongTrans || 0) : (p.role === 'CLEAN' ? (tInfo.luongClean || 0) : (tInfo.luongType || 0));
-            let actualRowIndex = p.rowIndex;
-
-            dataToUpdateJob.push(
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[p.role])}${actualRowIndex}`, values: [[bietDanh]] },
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['LUONG_' + p.role])}${actualRowIndex}`, values: [[salaryVal]] },
-                { range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL['DL_' + p.role])}${actualRowIndex}`, values: [[dlStr]] }
-            );
-            resultStrs.push(`- **[${p.role}]** ${p.truyenRaw} (Chap ${p.chap})`);
-        }
-
-        await sheets.spreadsheets.values.batchUpdate({
-            spreadsheetId: CONFIG.SPREADSHEET_ID,
-            requestBody: { valueInputOption: 'USER_ENTERED', data: dataToUpdateJob }
-        });
-
-        let notifyMsg = `⚡ <@${cleanId}> (**${bietDanh}**) vừa hốt thành công các job Drop:\n${resultStrs.join('\n')}\n📅 Hạn DL mới: **${displayDL(dlStr)}**`;
-        await guiThongBaoDiscord(CONFIG.CHANNEL_NHAN_DEADLINE, notifyMsg);
-
-        return {
-            success: true,
-            message: `✅ **${bietDanh}** đã hốt thành công:\n${resultStrs.join('\n')}\n📅 Hạn DL mới: **${displayDL(dlStr)}**`
-        };
-    } catch (err) {
-        return { success: false, message: '❌ Lỗi nhận hàng Drop: ' + err.message };
-    }
-});
-
-// --- TAB 7: DỜI DEADLINE (DOIDL & DOIDL_TONG) ---
+// --- TAB 6: DỜI DEADLINE ---
 ipcMain.handle('doidl', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -1676,7 +1733,7 @@ ipcMain.handle('doidl', async (event, payload) => {
                 if (dD) {
                     dD.setTime(dD.getTime() + soNgay * 86400000);
                     newDl = formatDL(dD);
-                    dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`DL_${role}`])}${rI}`, values: [[newDl]] });
+                    dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL[`DL_${role}`])}${rI}`, values: [[newDl]] });
                 }
             }
             rD.push(`- **[${role}]** ${truyenRaw} (C.${chap}): ➡️ **${displayDL(newDl)}**`);
@@ -1689,7 +1746,7 @@ ipcMain.handle('doidl', async (event, payload) => {
                         let dDc = parseDL(dlC, vnToday);
                         if (dDc) {
                             dDc.setTime(dDc.getTime() + soNgay * 86400000);
-                            dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.DL_CLEAN)}${rI}`, values: [[formatDL(dDc)]] });
+                            dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.DL_CLEAN)}${rI}`, values: [[formatDL(dDc)]] });
                             rD.push(`  ↳ *(Kéo theo)* **[CLEAN]**`);
                         }
                     }
@@ -1701,7 +1758,7 @@ ipcMain.handle('doidl', async (event, payload) => {
                         let dDt = parseDL(dlT, vnToday);
                         if (dDt) {
                             dDt.setTime(dDt.getTime() + soNgay * 86400000);
-                            dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.DL_TYPE)}${rI}`, values: [[formatDL(dDt)]] });
+                            dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.DL_TYPE)}${rI}`, values: [[formatDL(dDt)]] });
                             rD.push(`  ↳ *(Kéo theo)* **[TYPE]**`);
                         }
                     }
@@ -1714,7 +1771,7 @@ ipcMain.handle('doidl', async (event, payload) => {
                         let dDt = parseDL(dlT, vnToday);
                         if (dDt) {
                             dDt.setTime(dDt.getTime() + soNgay * 86400000);
-                            dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.DL_TYPE)}${rI}`, values: [[formatDL(dDt)]] });
+                            dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.DL_TYPE)}${rI}`, values: [[formatDL(dDt)]] });
                             rD.push(`  ↳ *(Kéo theo)* **[TYPE]**`);
                         }
                     }
@@ -1725,7 +1782,7 @@ ipcMain.handle('doidl', async (event, payload) => {
         let bD = bankDataMap[discordId];
         if (bD) {
             bD.doiDL += targetValues.length;
-            dU.push({ range: `Thanh_Vien!${String.fromCharCode(65 + COL_TV.DOI_DL)}${bD.row}`, values: [[bD.doiDL]] });
+            dU.push({ range: `Thanh_Vien!${colIndexToLetter(COL_TV.DOI_DL)}${bD.row}`, values: [[bD.doiDL]] });
         }
 
         if (dU.length > 0) {
@@ -1734,16 +1791,14 @@ ipcMain.handle('doidl', async (event, payload) => {
                 requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
             });
         }
-        await guiThongBaoDiscord(
-            CONFIG.CHANNEL_DOI_DL,
-            `⏰ <@${discordId}> (**${bietDanh}**) vừa dời hạn thêm **${soNgay} ngày**:\n${rD.join('\n')}`
-        );
+        await guiThongBaoDiscord(CONFIG.CHANNEL_DOI_DL, `⏰ <@${discordId}> (**${bietDanh}**) vừa dời hạn thêm **${soNgay} ngày**:\n${rD.join('\n')}`);
         return { success: true, message: `✅ Đã dời thành công thêm ${soNgay} ngày:\n${rD.join('\n')}` };
     } catch (err) {
         return { success: false, message: '❌ Lỗi dời Deadline: ' + err.message };
     }
 });
 
+// --- TAB 7 & TAB 9: VÍ, BXH, QUẢN TRỊ ---
 ipcMain.handle('doidl_tong', async (event, arg) => {
     try {
         const soNgay = parseInt(typeof arg === 'object' ? arg.songay : arg) || 0;
@@ -1766,7 +1821,7 @@ ipcMain.handle('doidl_tong', async (event, arg) => {
                     let dlDate = parseDL(dlStr, vnToday);
                     if (dlDate) {
                         dlDate.setTime(dlDate.getTime() + soNgay * 24 * 3600 * 1000);
-                        dU.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL[`DL_${role}`])}${i + 1}`, values: [[formatDL(dlDate)]] });
+                        dU.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL[`DL_${role}`])}${i + 1}`, values: [[formatDL(dlDate)]] });
                         countUpdate++;
                     }
                 }
@@ -1778,7 +1833,6 @@ ipcMain.handle('doidl_tong', async (event, arg) => {
                 spreadsheetId: CONFIG.SPREADSHEET_ID,
                 requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
             });
-            
             return { success: true, message: `✅ **THÀNH CÔNG:** Đã dời đồng loạt **${countUpdate}** deadline thêm **${soNgay} ngày**!` };
         }
         return { success: true, message: `🤷 Hiện tại không có công việc nào đang chạy!` };
@@ -1787,7 +1841,6 @@ ipcMain.handle('doidl_tong', async (event, arg) => {
     }
 });
 
-// --- CÁC TÍNH NĂNG MỞ RỘNG TỪ BOT: CHECK HẠN TỔNG, DỌN DẸP, ĐỒNG BỘ, NGÂN HÀNG, BXH, AI ---
 ipcMain.handle('checkhan', async () => {
     try {
         const resWork = await sheets.spreadsheets.values.get({
@@ -1862,8 +1915,7 @@ ipcMain.handle('dondep', async () => {
             let kept = [], delCount = 0;
             for (let r = b.s; r <= b.e; r++) {
                 let row = rows[r] || [];
-                let status = getCell(row, 2).trim().toLowerCase();
-                if (status === 'done qc') { delCount++; total++; }
+                if (getCell(row, 2).trim().toLowerCase() === 'done qc') { delCount++; total++; }
                 else kept.push(row);
             }
             if (delCount > 0) {
@@ -1915,25 +1967,25 @@ ipcMain.handle('dongbo', async () => {
             let rowUpdated = false;
             let transName = getCell(r, COL.TRANS);
             if (transName && getCell(r, COL.LUONG_TRANS) === "" && thongTin.luongTrans > 0) {
-                dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.LUONG_TRANS)}${i + 1}`, values: [[thongTin.luongTrans]] });
+                dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.LUONG_TRANS)}${i + 1}`, values: [[thongTin.luongTrans]] });
                 rowUpdated = true;
             }
             let cleanName = getCell(r, COL.CLEAN);
             if (cleanName && getCell(r, COL.LUONG_CLEAN) === "" && thongTin.luongClean > 0) {
-                dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.LUONG_CLEAN)}${i + 1}`, values: [[thongTin.luongClean]] });
+                dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.LUONG_CLEAN)}${i + 1}`, values: [[thongTin.luongClean]] });
                 rowUpdated = true;
             } else if (!cleanName && transName && thongTin.cleanChinh) {
-                dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.CLEAN)}${i + 1}`, values: [[thongTin.cleanChinh]] });
-                if (thongTin.luongClean > 0) dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.LUONG_CLEAN)}${i + 1}`, values: [[thongTin.luongClean]] });
+                dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.CLEAN)}${i + 1}`, values: [[thongTin.cleanChinh]] });
+                if (thongTin.luongClean > 0) dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.LUONG_CLEAN)}${i + 1}`, values: [[thongTin.luongClean]] });
                 rowUpdated = true;
             }
             let typeName = getCell(r, COL.TYPE);
             if (typeName && getCell(r, COL.LUONG_TYPE) === "" && thongTin.luongType > 0) {
-                dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.LUONG_TYPE)}${i + 1}`, values: [[thongTin.luongType]] });
+                dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.LUONG_TYPE)}${i + 1}`, values: [[thongTin.luongType]] });
                 rowUpdated = true;
             } else if (!typeName && transName && thongTin.typeChinh) {
-                dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.TYPE)}${i + 1}`, values: [[thongTin.typeChinh]] });
-                if (thongTin.luongType > 0) dataToUpdate.push({ range: `Bang_Lam_Viec!${String.fromCharCode(65 + COL.LUONG_TYPE)}${i + 1}`, values: [[thongTin.luongType]] });
+                dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.TYPE)}${i + 1}`, values: [[thongTin.typeChinh]] });
+                if (thongTin.luongType > 0) dataToUpdate.push({ range: `Bang_Lam_Viec!${colIndexToLetter(COL.LUONG_TYPE)}${i + 1}`, values: [[thongTin.luongType]] });
                 rowUpdated = true;
             }
             if (rowUpdated) updatedRowsCount++;
@@ -1961,7 +2013,7 @@ ipcMain.handle('nganhang', async (event, arg) => {
     let blData = bangLuongMap[bietDanh.toLowerCase()];
     return {
         success: true,
-        message: `💳 **THẺ THÀNH VIÊN: ${bietDanh}**\n📈 Lương Bảng Lương: **${blData ? blData.luongCuoi : "0"}**\n💰 Lương tích lũy: **${bData.luong.toLocaleString()} đ**\n🪙 Xu: **${bData.xu}** | 🔥 Chuỗi: **${bData.chuoi}**\n⏰ Trễ DL: **${bData.treDL} lần** | 📅 Dời DL: **${bData.doiDL} lần**`
+        message: `💳 **THẺ THÀNH VIÊN: ${bietDanh}**\n📈 Lương Bảng Lương: **${blData ? blData.luongCuoi : "0"}**\n💰 Lương tích lũy: **${bData.luong.toLocaleString()} đ**\n🪙 Xu: **${bData.xu}**\n⏰ Trễ DL: **${bData.treDL} lần** | 📅 Dời DL: **${bData.doiDL} lần**`
     };
 });
 
@@ -1975,60 +2027,1268 @@ ipcMain.handle('bangxephang', async () => {
     return { success: true, message: msg };
 });
 
-ipcMain.handle('ai', async (event, { cauhoi }) => {
-    try {
-        if (!genAI) return { success: false, message: '❌ Chưa cấu hình GEMINI_API_KEY!' };
-        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent(cauhoi);
-        return { success: true, message: (await result.response).text() };
-    } catch (err) {
-        return { success: false, message: '❌ Lỗi AI: ' + err.message };
-    }
-});
+// ============================================================================
+// 7. HỆ THỐNG TẢI TÀI LIỆU CHỐNG LEAK + ĐÓNG MÃ MỜ CHIA LÀN + LOG ẨN
+// ============================================================================
+const ROLE_WM_CONFIG = {
+    TRANS: { band: 0, suffix: 'R', label: 'Trans' },
+    CLEAN: { band: 1, suffix: 'C', label: 'Clean' },
+    TYPE:  { band: 2, suffix: 'T', label: 'Type' },
+    QC:    { band: 3, suffix: 'Q', label: 'QC' },
+    FIX:   { band: 4, suffix: 'F', label: 'Fix' }
+};
 
-ipcMain.handle('dichthu', async (event, { doanvan, ghichu }) => {
-    try {
-        if (!genAI) return { success: false, message: '❌ Chưa cấu hình GEMINI_API_KEY!' };
-        const prompt = `Dịch đoạn văn RAW manga/manhwa sau sang tiếng Việt tự nhiên:\nRAW: "${doanvan}"\nNgữ cảnh: "${ghichu || 'Không có'}"`;
-        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent(prompt);
-        return { success: true, message: (await result.response).text() };
-    } catch (err) {
-        return { success: false, message: '❌ Lỗi dịch thuật AI: ' + err.message };
-    }
-});
-
-ipcMain.handle('chonAnhRaw', async () => {
-    const result = await dialog.showOpenDialog({
-        properties: ['openFile'],
-        filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }]
+async function getWatermarkWindow() {
+    if (watermarkWin && !watermarkWin.isDestroyed()) return watermarkWin;
+    watermarkWin = new BrowserWindow({
+        show: false,
+        width: 800,
+        height: 600,
+        webPreferences: { nodeIntegration: false, contextIsolation: false }
     });
-    if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0];
+
+    const html = `<!DOCTYPE html><html><body><script>
+        window.stampWatermark = (base64, mime, code, opacity, roleBand, rowNum) => new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                if (img.width > 12000 || img.height > 32000 || (img.width * img.height) > 150000000) {
+                    return resolve(base64);
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = img.width;
+                canvas.height = img.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+
+                const fontSize = Math.max(16, Math.min(26, Math.round(img.width / 42)));
+                ctx.font = 'bold ' + fontSize + 'px Arial, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const stepX = Math.max(280, Math.round(img.width / 3));
+                const stepY = 440;
+
+                const band = Number(roleBand) || 0;
+                const rNum = Number(rowNum) || 1;
+                const bandBaseY = 60 + (band % 5) * 85;
+                const jitterY = ((rNum * 17) % 24) - 12;
+                const startY = Math.max(30, bandBaseY + jitterY);
+                const offsetX = 55 + ((rNum * 73 + band * 41) % Math.max(60, stepX - 110));
+
+                for (let y = startY; y < img.height; y += stepY) {
+                    for (let x = offsetX; x < img.width; x += stepX) {
+                        ctx.save();
+                        ctx.translate(x, y);
+                        ctx.rotate(-0.26);
+                        ctx.globalAlpha = opacity;
+                        ctx.fillStyle = '#000000';
+                        ctx.fillText(code, 0, 0);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText(code, 1.5, 1.5);
+                        ctx.restore();
+                    }
+                }
+
+                const outMime = (mime === 'image/png' || mime === 'image/webp') ? mime : 'image/jpeg';
+                try {
+                    const outUrl = (outMime === 'image/png')
+                        ? canvas.toDataURL('image/png')
+                        : canvas.toDataURL(outMime, 0.98);
+                    if (outUrl && outUrl.startsWith('data:image/') && outUrl.length > 200) {
+                        resolve(outUrl.split(',')[1]);
+                    } else {
+                        resolve(base64);
+                    }
+                } catch (e) {
+                    resolve(base64);
+                }
+            };
+            img.onerror = () => resolve(base64);
+            img.src = 'data:' + mime + ';base64,' + base64;
+        });
+    </script></body></html>`;
+
+    await watermarkWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    return watermarkWin;
+}
+
+function detectImageMime(fileName) {
+    const ext = path.extname(fileName || '').toLowerCase();
+    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+    if (ext === '.png') return 'image/png';
+    if (ext === '.webp') return 'image/webp';
+    return null;
+}
+
+async function watermarkImageBuffer(buffer, fileName, wmCode, roleBand = 0, rowNum = 1) {
+    const mime = detectImageMime(fileName);
+    if (!mime) return buffer;
+    try {
+        const win = await getWatermarkWindow();
+        const b64In = buffer.toString('base64');
+        const b64Out = await win.webContents.executeJavaScript(
+            `window.stampWatermark(${JSON.stringify(b64In)}, ${JSON.stringify(mime)}, ${JSON.stringify(wmCode)}, ${WATERMARK_OPACITY}, ${Number(roleBand) || 0}, ${Number(rowNum) || 1})`
+        );
+        return Buffer.from(b64Out, 'base64');
+    } catch (e) {
+        return buffer;
+    }
+}
+
+async function findChildFolderInsensitive(driveClient, parentId, candidateNames) {
+    let folders = [], pt = null;
+    do {
+        const res = await driveClient.files.list({
+            q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+            fields: 'nextPageToken, files(id, name)',
+            pageSize: 1000,
+            pageToken: pt
+        });
+        folders = folders.concat(res.data.files || []);
+        pt = res.data.nextPageToken;
+    } while (pt);
+
+    for (const target of candidateNames) {
+        const tLower = String(target).trim().toLowerCase();
+        const hit = folders.find(f => f.name.trim().toLowerCase() === tLower);
+        if (hit) return hit;
     }
     return null;
-});
+}
 
-ipcMain.handle('docraw', async (event, { filePath, note }) => {
-    try {
-        if (!genAI) return { success: false, message: '❌ Chưa cấu hình GEMINI_API_KEY!' };
-        if (!filePath) return { success: false, message: '❌ Vui lòng chọn file hình ảnh RAW!' };
-        
-        const imgBase64 = fs.readFileSync(filePath).toString('base64');
-        let mime = 'image/png';
-        if (filePath.toLowerCase().endsWith('.jpg') || filePath.toLowerCase().endsWith('.jpeg')) mime = 'image/jpeg';
-        else if (filePath.toLowerCase().endsWith('.webp')) mime = 'image/webp';
+async function listNonFolderFiles(driveClient, folderId) {
+    let files = [], pt = null;
+    do {
+        const res = await driveClient.files.list({
+            q: `'${folderId}' in parents and trashed = false and not mimeType contains 'application/vnd.google-apps.'`,
+            fields: 'nextPageToken, files(id, name, mimeType)',
+            orderBy: 'name',
+            pageSize: 1000,
+            pageToken: pt
+        });
+        files = files.concat(res.data.files || []);
+        pt = res.data.nextPageToken;
+    } while (pt);
+    return files;
+}
 
-        let promptText = "Đọc văn bản trong ảnh RAW này (bao gồm bong bóng thoại, box tự sự, SFX) và dịch thô sang tiếng Việt theo từng khu vực rõ ràng.";
-        if (note && note.trim() !== "") {
-            promptText += `\n\n📌 GHI CHÚ / HƯỚNG DẪN TỪ QUẢN TRỊ VIÊN:\n"${note.trim()}"\nHãy đặc biệt lưu ý và ưu tiên thực hiện theo hướng dẫn này khi phân tích và dịch ảnh!`;
+async function executeDownloadJobs(uploadDrive, downloadJobs, wmCode, roleBand, rowNum, progressSource) {
+    const savedCount = {};
+    for (let i = 0; i < downloadJobs.length; i++) {
+        const job = downloadJobs[i];
+        fs.mkdirSync(job.destDir, { recursive: true });
+        if (!savedCount[job.label]) savedCount[job.label] = 0;
+
+        if (mainWindow) {
+            mainWindow.webContents.send('download-progress', {
+                source: progressSource,
+                current: i + 1,
+                total: downloadJobs.length,
+                fileName: `[${job.label}] ${job.file.name}`
+            });
         }
 
-        const result = await genAI.getGenerativeModel({ model: "gemini-2.5-flash" }).generateContent([
-            promptText,
-            { inlineData: { data: imgBase64, mimeType: mime } }
+        const resp = await uploadDrive.files.get(
+            { fileId: job.file.id, alt: 'media' },
+            { responseType: 'arraybuffer' }
+        );
+        const rawBuffer = Buffer.from(resp.data);
+        const ext = path.extname(job.file.name).toLowerCase();
+
+        if (ext === '.zip' && AdmZip) {
+            try {
+                const zip = new AdmZip(rawBuffer);
+                for (const entry of zip.getEntries()) {
+                    if (entry.isDirectory) continue;
+                    const entryName = path.basename(entry.entryName);
+                    if (!entryName || entryName.startsWith('.') || entry.entryName.includes('__MACOSX')) continue;
+
+                    const finalBuf = await watermarkImageBuffer(entry.getData(), entryName, wmCode, roleBand, rowNum);
+                    fs.writeFileSync(path.join(job.destDir, entryName), finalBuf);
+                    savedCount[job.label]++;
+                }
+            } catch (zipErr) {
+                fs.writeFileSync(path.join(job.destDir, job.file.name), rawBuffer);
+                savedCount[job.label]++;
+            }
+        } else {
+            const finalBuf = await watermarkImageBuffer(rawBuffer, job.file.name, wmCode, roleBand, rowNum);
+            fs.writeFileSync(path.join(job.destDir, job.file.name), finalBuf);
+            savedCount[job.label]++;
+        }
+    }
+    return savedCount;
+}
+
+// --- TẢI TÀI LIỆU CHAP CHO TRANS / CLEAN / TYPE (TAB 5) ---
+ipcMain.handle('download-chapter', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const discordId = String(payload.discordId || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[discordId];
+        const bData = bankDataMap[discordId];
+        if (!bietDanh || !bData) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong hệ thống!' };
+        }
+
+        const truyenRaw = String(payload.truyenRaw || '').trim();
+        const chap = String(payload.chap || '').trim();
+        const role = String(payload.role || '').toUpperCase();
+
+        const resWork = await sheets.spreadsheets.values.get({
+            spreadsheetId: CONFIG.SPREADSHEET_ID,
+            range: 'Bang_Lam_Viec!A1:Z5000'
+        });
+        const rowMap = buildRowMap(resWork.data.values || []);
+        const taskKey = `${xoaRac(truyenRaw).substring(0, 50)}_${chap.toLowerCase()}_${role.toLowerCase()}`;
+        const taskRow = rowMap[taskKey];
+
+        if (!taskRow) {
+            return { success: false, message: '❌ Không tìm thấy deadline hợp lệ trên bảng!' };
+        }
+        const workers = getCell(taskRow.r, COL[role]).toLowerCase().split(',').map(s => s.trim());
+        const doneVal = getCell(taskRow.r, COL[`DONE_${role}`]).toLowerCase();
+        if (!workers.includes(bietDanh.toLowerCase()) || doneVal === 'true' || doneVal === 'x') {
+            return { success: false, message: '🔒 Bạn không còn quyền tải chap này (đã báo Done hoặc không thuộc deadline của bạn).' };
+        }
+
+        const info = thongTinMap[xoaRac(truyenRaw)];
+        const parentFolderId = extractDriveId(info ? info.linkDrive : '');
+        if (!parentFolderId) {
+            return { success: false, message: '❌ Bộ truyện này chưa có Link Drive hợp lệ trên bảng Thông Tin Truyện.' };
+        }
+
+        const pick = await dialog.showOpenDialog(mainWindow, {
+            title: `Chọn thư mục lưu ${truyenRaw} - Chap ${chap}`,
+            properties: ['openDirectory', 'createDirectory']
+        });
+        if (pick.canceled || !pick.filePaths || pick.filePaths.length === 0) {
+            return { success: false, message: '⚠️ Đã hủy thao tác tải xuống.' };
+        }
+
+        const { uploadDrive } = getUploadDrive();
+        const chapFolder = await findChildFolderInsensitive(uploadDrive, parentFolderId, [
+            chap, `chap ${chap}`, `c${chap}`, `chapter ${chap}`
+        ]);
+        if (!chapFolder) {
+            return { success: false, message: `❌ Không tìm thấy thư mục Chap "${chap}" trên Drive của bộ ${info.tenGoc}.` };
+        }
+
+        const safeTruyen = info.tenGoc.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const safeChap = chap.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const rootDestDir = path.join(
+            pick.filePaths[0],
+            role === 'TYPE' ? `${safeTruyen}_Chap_${safeChap}_TYPE` : `${safeTruyen}_Chap_${safeChap}_RAW`
+        );
+
+        const rawSubFolder = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['RAW']);
+        const rawFiles = await listNonFolderFiles(uploadDrive, rawSubFolder ? rawSubFolder.id : chapFolder.id);
+
+        let downloadJobs = [];
+        let missingNotes = [];
+
+        if (role === 'TYPE') {
+            if (rawFiles.length > 0) {
+                const rawDest = path.join(rootDestDir, 'RAW');
+                rawFiles.forEach(f => downloadJobs.push({ label: 'RAW', file: f, destDir: rawDest }));
+            } else {
+                missingNotes.push('⚠️ Chưa thấy file RAW trên Drive.');
+            }
+
+            const cleanSubFolder = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['CLEAN', 'EDIT']);
+            if (cleanSubFolder) {
+                const cleanFiles = await listNonFolderFiles(uploadDrive, cleanSubFolder.id);
+                if (cleanFiles.length > 0) {
+                    const cleanDest = path.join(rootDestDir, 'CLEAN');
+                    cleanFiles.forEach(f => downloadJobs.push({ label: 'CLEAN', file: f, destDir: cleanDest }));
+                } else {
+                    missingNotes.push('⚠️ Thư mục CLEAN trên Drive hiện đang trống.');
+                }
+            } else {
+                missingNotes.push('⚠️ Chưa có thư mục CLEAN trên Drive (Clean chưa nộp bài).');
+            }
+        } else {
+            if (rawFiles.length > 0) {
+                rawFiles.forEach(f => downloadJobs.push({ label: 'RAW', file: f, destDir: rootDestDir }));
+            }
+        }
+
+        if (downloadJobs.length === 0) {
+            return {
+                success: false,
+                message: `❌ Không tìm thấy file nào để tải cho **${info.tenGoc} - Chap ${chap}**!\n${missingNotes.join('\n')}`
+            };
+        }
+
+        const wmCfg = ROLE_WM_CONFIG[role] || ROLE_WM_CONFIG.TRANS;
+        const wmCode = `M${bData.row}${wmCfg.suffix}`;
+        const savedCount = await executeDownloadJobs(uploadDrive, downloadJobs, wmCode, wmCfg.band, bData.row, 'dl');
+
+        const countSummary = Object.entries(savedCount).map(([k, v]) => `${k}: ${v} file`).join(' | ');
+        await ghiNhatKyTaiAn(
+            `📥 **[LOG TẢI DEADLINE]** — \`${layGioNgayVN()}\`\n` +
+            `👤 **${bietDanh}** (\`${discordId}\` | Mã mờ: \`${wmCode}\` | Vị trí: **${role}**)\n` +
+            `📚 **${info.tenGoc}** — Chap **${chap}**\n` +
+            `📦 Đã tải: ${countSummary}`
+        );
+
+        shell.openPath(rootDestDir).catch(() => {});
+
+        let summary = role === 'TYPE'
+            ? `✅ Tải xong cho **TYPE (${info.tenGoc} - Chap ${chap})**:\n- 📂 RAW: **${savedCount.RAW || 0} file**\n- 📂 CLEAN: **${savedCount.CLEAN || 0} file**`
+            : `✅ Tải xong **${savedCount.RAW || 0} file RAW** của **${info.tenGoc} - Chap ${chap}**!`;
+
+        if (missingNotes.length > 0) summary += `\n\n${missingNotes.join('\n')}`;
+        summary += `\n📁 Thư mục lưu: ${rootDestDir}`;
+
+        return { success: true, message: summary };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi tải tài liệu chap: ' + err.message };
+    }
+});
+
+// --- TẢI TÀI LIỆU CHAP CHO FIX (TAB 1) ---
+ipcMain.handle('download-chapter-qc', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const discordId = String(payload.discordId || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[discordId];
+        const bData = bankDataMap[discordId];
+        if (!bietDanh || !bData) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong hệ thống!' };
+        }
+
+        const truyenInput = String(payload.truyen || '').trim();
+        const chap = String(payload.chap || '').trim();
+        const role = String(payload.role || 'FIX').toUpperCase();
+
+        if (!truyenInput || !chap) {
+            return { success: false, message: '⚠️ Vui lòng nhập đầy đủ Tên Truyện và Số Chap trước khi tải!' };
+        }
+
+        const info = thongTinMap[xoaRac(truyenInput)];
+        if (!info) {
+            return { success: false, message: `❌ Không tìm thấy bộ truyện "${truyenInput}" trong bảng Thông Tin Truyện!` };
+        }
+
+        const isPrivilege = (discordId === QC_MANAGER_DISCORD_ID) || /(qc|boss|admin|lead|quản|ql|chủ|owner)/i.test(bData.role || '');
+
+        if (!isPrivilege) {
+            const resWork = await sheets.spreadsheets.values.get({
+                spreadsheetId: CONFIG.SPREADSHEET_ID,
+                range: 'Bang_Lam_Viec!A1:Z5000'
+            });
+            const rowMap = buildRowMap(resWork.data.values || []);
+            const baseKey = `${xoaRac(info.tenGoc).substring(0, 50)}_${chap.toLowerCase()}`;
+            let isAssignedToChap = false;
+            for (const rName of ROLES) {
+                const entry = rowMap[`${baseKey}_${rName.toLowerCase()}`];
+                if (entry) {
+                    const workers = getCell(entry.r, COL[rName]).toLowerCase().split(',').map(s => s.trim());
+                    if (workers.includes(bietDanh.toLowerCase())) {
+                        isAssignedToChap = true;
+                        break;
+                    }
+                }
+            }
+            if (!isAssignedToChap) {
+                await ghiNhatKyTaiAn(
+                    `🚨 **[CẢNH BÁO TẢI TRÁI PHÉP - FIX]** — \`${layGioNgayVN()}\`\n` +
+                    `👤 **${bietDanh}** (\`${discordId}\` | Role: ${bData.role || 'Trống'})\n` +
+                    `📚 Định tải file Fix: **${info.tenGoc}** — Chap **${chap}** (Không thuộc nhân sự chap, đã bị chặn)`
+                );
+                return {
+                    success: false,
+                    message: `🔒 Bạn không nằm trong danh sách nhân sự làm **${info.tenGoc} - Chap ${chap}** nên không có quyền tải file Fix!`
+                };
+            }
+        }
+
+        const parentFolderId = extractDriveId(info.linkDrive);
+        if (!parentFolderId) {
+            return { success: false, message: '❌ Bộ truyện này chưa có Link Drive hợp lệ trên bảng Thông Tin Truyện.' };
+        }
+
+        const pick = await dialog.showOpenDialog(mainWindow, {
+            title: `Chọn thư mục lưu ${info.tenGoc} - Chap ${chap} (${role})`,
+            properties: ['openDirectory', 'createDirectory']
+        });
+        if (pick.canceled || !pick.filePaths || pick.filePaths.length === 0) {
+            return { success: false, message: '⚠️ Đã hủy thao tác tải xuống.' };
+        }
+
+        const { uploadDrive } = getUploadDrive();
+        const chapFolder = await findChildFolderInsensitive(uploadDrive, parentFolderId, [
+            chap, `chap ${chap}`, `c${chap}`, `chapter ${chap}`
+        ]);
+        if (!chapFolder) {
+            return { success: false, message: `❌ Không tìm thấy thư mục Chap "${chap}" trên Drive của bộ ${info.tenGoc}.` };
+        }
+
+        const safeTruyen = info.tenGoc.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const safeChap = chap.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const rootDestDir = path.join(pick.filePaths[0], `${safeTruyen}_Chap_${safeChap}_${role}`);
+
+        let downloadJobs = [];
+        let missingNotes = [];
+        const addedFolderIds = new Set();
+
+        const queueSubFolder = async (label, candidateNames) => {
+            const sub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, candidateNames);
+            if (!sub || addedFolderIds.has(sub.id)) return false;
+            addedFolderIds.add(sub.id);
+            const files = await listNonFolderFiles(uploadDrive, sub.id);
+            if (files.length === 0) return false;
+            const dest = path.join(rootDestDir, label);
+            files.forEach(f => downloadJobs.push({ label, file: f, destDir: dest }));
+            return true;
+        };
+
+        const hasQC = await queueSubFolder('QC', ['QC']);
+        const hasProduct = (await queueSubFolder('TYPE', ['TYPE'])) || (await queueSubFolder('EDIT', ['EDIT']));
+        if (!hasQC) missingNotes.push('⚠️ Chưa có file trong thư mục QC.');
+        if (!hasProduct) missingNotes.push('⚠️ Chưa có file trong thư mục TYPE / EDIT.');
+
+        if (downloadJobs.length === 0) {
+            return {
+                success: false,
+                message: `❌ Không tìm thấy file nào để tải cho **${info.tenGoc} - Chap ${chap}**!\n${missingNotes.join('\n')}`
+            };
+        }
+
+        const wmCfg = ROLE_WM_CONFIG.FIX;
+        const wmCode = `M${bData.row}${wmCfg.suffix}`;
+        const savedCount = await executeDownloadJobs(uploadDrive, downloadJobs, wmCode, wmCfg.band, bData.row, 'fix');
+
+        const countSummary = Object.entries(savedCount).map(([k, v]) => `${k}: ${v} file`).join(' | ');
+        await ghiNhatKyTaiAn(
+            `🔧 **[LOG TẢI FIX]** — \`${layGioNgayVN()}\`\n` +
+            `👤 **${bietDanh}** (\`${discordId}\` | Mã mờ: \`${wmCode}\`)\n` +
+            `📚 **${info.tenGoc}** — Chap **${chap}**\n` +
+            `📦 Đã tải: ${countSummary}`
+        );
+
+        shell.openPath(rootDestDir).catch(() => {});
+
+        const detailLines = Object.entries(savedCount).map(([k, v]) => `- 📂 ${k}: **${v} file**`);
+        let summary = `✅ Tải xong file **FIX (${info.tenGoc} - Chap ${chap})**:\n${detailLines.join('\n')}`;
+        if (missingNotes.length > 0) summary += `\n\n${missingNotes.join('\n')}`;
+        summary += `\n📁 Thư mục lưu: ${rootDestDir}`;
+
+        return { success: true, message: summary };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi tải hàng Fix: ' + err.message };
+    }
+});
+
+// ============================================================================
+// 8. TAB 8 RIÊNG CHO QC: QUẢN LÝ GIAO DL (MÃ 2525) + XEM DL BẢNG PHỤ + TẢI CHỌN LỌC + TRIỆU HỒI QL
+// ============================================================================
+
+// Helper: đọc dữ liệu cả 2 tab MANHWA & MANGA từ Bảng Phụ QLY
+async function loadSheet2BothTabs() {
+    const resMeta = await sheets.spreadsheets.get({
+        spreadsheetId: SPREADSHEET_ID_2,
+        fields: 'sheets(properties(sheetId,title),merges)'
+    });
+    const tabs = ['MANHWA', 'MANGA'];
+    const result = {};
+
+    for (const tabName of tabs) {
+        const meta = (resMeta.data.sheets || []).find(s => s.properties.title === tabName);
+        if (!meta) continue;
+        const resVals = await sheets.spreadsheets.values.get({
+            spreadsheetId: SPREADSHEET_ID_2,
+            range: `${tabName}!A1:P5000`
+        });
+        const rows = resVals.data.values || [];
+        const qcColIdx = detectSheet2QCCol(rows);
+        const seriesNames = buildSeriesNameArray(rows, meta.merges || [], COL_S2.TRUYEN, COL_S2.CHAP);
+        result[tabName] = {
+            sheetId: meta.properties.sheetId,
+            merges: meta.merges || [],
+            rows,
+            qcColIdx,
+            seriesNames
+        };
+    }
+    return result;
+}
+
+// 8.1. Lấy danh sách thành viên QC từ Thanh_Vien (Cột D chứa "QC")
+ipcMain.handle('get-qc-members', async () => {
+    try {
+        await taiDuLieuHeThong();
+        const members = [];
+        for (const [dId, info] of Object.entries(bankDataMap)) {
+            if (/\bqc\b/i.test(info.role || '') || String(info.role || '').toLowerCase().includes('qc')) {
+                members.push({
+                    discordId: dId,
+                    bietDanh: thanhVienMap[dId] || '',
+                    role: info.role || 'QC',
+                    row: info.row
+                });
+            }
+        }
+        members.sort((a, b) => a.row - b.row);
+        return { success: true, members };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi tải danh sách thành viên QC: ' + err.message };
+    }
+});
+
+// 8.2. Quét các chap chưa QC trên Bang_Lam_Viec (Cột C = "Typed" & Cột S chưa tick)
+ipcMain.handle('get-unqc-chapters', async () => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+
+        const [resWork, resSheet, sheet2Data] = await Promise.all([
+            sheets.spreadsheets.values.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, range: 'Bang_Lam_Viec!A1:S5000' }),
+            sheets.spreadsheets.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, fields: 'sheets(properties(sheetId,title),merges)' }),
+            loadSheet2BothTabs()
         ]);
 
-        return { success: true, message: (await result.response).text() };
+        // Bản đồ chap đã được giao QC trên Bảng Phụ để hiển thị trạng thái rõ ràng cho Quản lý
+        const assignedMap = {};
+        for (const tabData of Object.values(sheet2Data)) {
+            for (let i = 2; i < tabData.rows.length; i++) {
+                const r = tabData.rows[i] || [];
+                const tr = tabData.seriesNames[i];
+                const ch = getCell(r, COL_S2.CHAP);
+                const qcName = getCell(r, tabData.qcColIdx);
+                const linkSP = getCell(r, COL_S2.LINK_SP);
+                if (tr && ch && qcName && !linkSP) {
+                    assignedMap[`${xoaRac(tr)}___${ch.toLowerCase()}`] = {
+                        qcName,
+                        dlStr: getCell(r, COL_S2.DEADLINE)
+                    };
+                }
+            }
+        }
+
+        const rows = resWork.data.values || [];
+        const mainMeta = (resSheet.data.sheets || []).find(s => s.properties.title === 'Bang_Lam_Viec');
+        const seriesNames = buildSeriesNameArray(rows, mainMeta ? mainMeta.merges : [], COL.TRUYEN, COL.CHAP);
+
+        const chapters = [];
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i] || [];
+            const truyenRaw = seriesNames[i];
+            const chap = getCell(r, COL.CHAP);
+            if (!truyenRaw || !chap) continue;
+
+            const statusColC = getCell(r, COL.STATUS).toLowerCase();
+            const doneQCColS = getCell(r, COL.DONE_QC).toLowerCase();
+            const isQCChecked = (doneQCColS === 'true' || doneQCColS === 'x');
+
+            // Đúng chuẩn cột C là "Typed" và cột S chưa tick
+            if (statusColC === 'typed' && !isQCChecked) {
+                const assigned = assignedMap[`${xoaRac(truyenRaw)}___${chap.toLowerCase()}`];
+                chapters.push({
+                    rowIndex: i + 1,
+                    truyenRaw,
+                    chap,
+                    alreadyAssigned: Boolean(assigned),
+                    status: assigned
+                        ? `Typed (Đã giao: ${assigned.qcName} — Hạn ${assigned.dlStr || '--/--'})`
+                        : 'Typed — Chưa giao QC'
+                });
+            }
+        }
+
+        // Ưu tiên đẩy các chap CHƯA GIAO QC lên đầu danh sách
+        chapters.sort((a, b) => Number(a.alreadyAssigned) - Number(b.alreadyAssigned));
+        return { success: true, chapters };
     } catch (err) {
-        return { success: false, message: '❌ Lỗi đọc ảnh RAW: ' + err.message };
+        return { success: false, message: '❌ Lỗi quét chap chưa QC: ' + err.message };
+    }
+});
+
+// 8.3. Quản lý giao deadline QC (mã khóa 2525): điền tên QC + hạn (dd/mm) vào Bảng Phụ & báo Discord
+ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
+    try {
+        if (String((payload && payload.passcode) || '').trim() !== QC_MANAGER_PASSCODE) {
+            return { success: false, message: '❌ Sai mã khóa Quản Lý QC!' };
+        }
+        if (!isDataLoaded) await taiDuLieuHeThong();
+
+        const memberDiscordId = String(payload.memberDiscordId || '').replace(/['"\s]/g, '');
+        const memberName = String(payload.memberName || thanhVienMap[memberDiscordId] || '').trim();
+        const days = Math.max(1, parseInt(payload.days, 10) || 1);
+        const chapters = Array.isArray(payload.chapters) ? payload.chapters : [];
+
+        if (!memberName || chapters.length === 0) {
+            return { success: false, message: '⚠️ Thiếu thông tin thành viên QC hoặc danh sách chap!' };
+        }
+
+        // Hạn chỉ hiển thị ngày/tháng (dd/mm)
+        const dlDateObj = new Date(layNgayVN().getTime() + days * 86400000);
+        const deadlineStr = formatDL(dlDateObj);
+
+        let sheet2Data = await loadSheet2BothTabs();
+        const headerEnsured = new Set();
+        const assignedLines = [];
+        const warningLines = [];
+
+        for (const chItem of chapters) {
+            const truyenRaw = String(chItem.truyenRaw || '').trim();
+            const chapStr = String(chItem.chap || '').trim();
+            if (!truyenRaw || !chapStr) continue;
+
+            const normTr = xoaRac(truyenRaw);
+            const info = thongTinMap[normTr];
+            const preferredTab = (info && info.loai && info.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
+            const tabOrder = preferredTab === 'MANGA' ? ['MANGA', 'MANHWA'] : ['MANHWA', 'MANGA'];
+
+            let targetTab = null;
+            let targetRowIndex = -1;
+
+            // 1. Tìm đúng dòng chap trên Bảng Phụ
+            for (const tabName of tabOrder) {
+                const td = sheet2Data[tabName];
+                if (!td) continue;
+                for (let i = 2; i < td.rows.length; i++) {
+                    if (td.seriesNames[i] && xoaRac(td.seriesNames[i]) === normTr && getCell(td.rows[i], COL_S2.CHAP).toLowerCase() === chapStr.toLowerCase()) {
+                        targetTab = tabName;
+                        targetRowIndex = i + 1;
+                        break;
+                    }
+                }
+                if (targetRowIndex !== -1) break;
+            }
+
+            // 2. Nếu chap chưa có dòng sẵn trên Bảng Phụ -> tự điền vào ô trống trong block truyện hoặc chèn dòng mới
+            if (targetRowIndex === -1) {
+                targetTab = sheet2Data[preferredTab] ? preferredTab : Object.keys(sheet2Data)[0];
+                const td = sheet2Data[targetTab];
+                if (!td) {
+                    warningLines.push(`- ${truyenRaw} (Chap ${chapStr}): không tìm thấy tab Bảng Phụ.`);
+                    continue;
+                }
+
+                let emptySlotRowIdx = -1;
+                let lastSeriesRowIdx = -1;
+                let mergeStart = -1, mergeEnd = -1;
+                const liveMergesB = td.merges.filter(m => m.startColumnIndex === 1 && m.endColumnIndex === 2);
+
+                for (let i = 2; i < td.rows.length; i++) {
+                    if (td.seriesNames[i] && xoaRac(td.seriesNames[i]) === normTr) {
+                        const inMerge = liveMergesB.find(m => i >= m.startRowIndex && i < m.endRowIndex);
+                        if (mergeStart === -1 && inMerge) {
+                            mergeStart = inMerge.startRowIndex;
+                            mergeEnd = inMerge.endRowIndex;
+                        }
+                        if (getCell(td.rows[i], COL_S2.CHAP) !== "") {
+                            lastSeriesRowIdx = i;
+                        } else if (emptySlotRowIdx === -1) {
+                            emptySlotRowIdx = i;
+                        }
+                    }
+                }
+
+                if (emptySlotRowIdx !== -1) {
+                    targetRowIndex = emptySlotRowIdx + 1;
+                    await sheets.spreadsheets.values.update({
+                        spreadsheetId: SPREADSHEET_ID_2,
+                        range: `${targetTab}!E${targetRowIndex}`,
+                        valueInputOption: 'USER_ENTERED',
+                        requestBody: { values: [[chapStr]] }
+                    });
+                } else {
+                    let realLast = 2;
+                    for (let i = td.rows.length - 1; i >= 2; i--) {
+                        if (getCell(td.rows[i], COL_S2.TRUYEN) !== "" || getCell(td.rows[i], COL_S2.CHAP) !== "") {
+                            realLast = i;
+                            break;
+                        }
+                    }
+                    const isNewSeries = (lastSeriesRowIdx === -1 && mergeStart === -1);
+                    const insertIdx = isNewSeries ? realLast + 1 : (lastSeriesRowIdx !== -1 ? lastSeriesRowIdx + 1 : mergeEnd);
+                    const reqs = [];
+
+                    if (!isNewSeries && mergeStart !== -1) {
+                        reqs.push({ unmergeCells: { range: { sheetId: td.sheetId, startRowIndex: mergeStart, endRowIndex: mergeEnd, startColumnIndex: 1, endColumnIndex: 2 } } });
+                    }
+                    reqs.push({ insertDimension: { range: { sheetId: td.sheetId, dimension: 'ROWS', startIndex: insertIdx, endIndex: insertIdx + 1 }, inheritFromBefore: true } });
+                    if (!isNewSeries && mergeStart !== -1) {
+                        reqs.push({ mergeCells: { range: { sheetId: td.sheetId, startRowIndex: mergeStart, endRowIndex: mergeEnd + 1, startColumnIndex: 1, endColumnIndex: 2 }, mergeType: 'MERGE_COLUMNS' } });
+                    }
+
+                    await sheets.spreadsheets.batchUpdate({
+                        spreadsheetId: SPREADSHEET_ID_2,
+                        requestBody: { requests: reqs }
+                    });
+
+                    targetRowIndex = insertIdx + 1;
+                    const initCells = [{ range: `${targetTab}!E${targetRowIndex}`, values: [[chapStr]] }];
+                    if (isNewSeries) {
+                        initCells.push({ range: `${targetTab}!B${targetRowIndex}`, values: [[info ? info.tenGoc : truyenRaw]] });
+                    }
+                    await sheets.spreadsheets.values.batchUpdate({
+                        spreadsheetId: SPREADSHEET_ID_2,
+                        requestBody: { valueInputOption: 'USER_ENTERED', data: initCells }
+                    });
+
+                    // Nạp lại chỉ số dòng Bảng Phụ sau khi chèn thêm dòng
+                    sheet2Data = await loadSheet2BothTabs();
+                }
+            }
+
+            // 3. Ghi Hạn (Cột H) và Tên QC (Cột L - NGƯỜI QC)
+            const tdFinal = sheet2Data[targetTab];
+            const qcColLetter = colIndexToLetter(tdFinal.qcColIdx);
+            const batchData = [
+                { range: `${targetTab}!H${targetRowIndex}`, values: [[deadlineStr]] },
+                { range: `${targetTab}!${qcColLetter}${targetRowIndex}`, values: [[memberName]] }
+            ];
+
+            // Tự điền tiêu đề cột L2 = "NGƯỜI QC" nếu đang trống
+            if (!headerEnsured.has(targetTab)) {
+                const h1 = getCell(tdFinal.rows[0] || [], tdFinal.qcColIdx);
+                const h2 = getCell(tdFinal.rows[1] || [], tdFinal.qcColIdx);
+                if (!h1 && !h2) {
+                    batchData.push({ range: `${targetTab}!${qcColLetter}2`, values: [['NGƯỜI QC']] });
+                }
+                headerEnsured.add(targetTab);
+            }
+
+            await sheets.spreadsheets.values.batchUpdate({
+                spreadsheetId: SPREADSHEET_ID_2,
+                requestBody: { valueInputOption: 'USER_ENTERED', data: batchData }
+            });
+
+            assignedLines.push(`- **${info ? info.tenGoc : truyenRaw}** — Chap **${chapStr}** *(Bảng ${targetTab})*`);
+        }
+
+        if (assignedLines.length === 0) {
+            return { success: false, message: '❌ Không giao được chap nào!\n' + warningLines.join('\n') };
+        }
+
+        const tagQC = memberDiscordId ? `<@${memberDiscordId}> (**${memberName}**)` : `**${memberName}**`;
+        const notifyMsg =
+            `📌 **GIAO DEADLINE QC MỚI** 📌\n` +
+            `👤 **Người nhận:** ${tagQC}\n` +
+            `⏰ **Hạn chót:** **${deadlineStr}** *(${days} ngày)*\n\n` +
+            `📋 **Danh sách chap cần QC (${assignedLines.length} chap):**\n` +
+            `${assignedLines.join('\n')}\n\n` +
+            `📥 *Vào **Meowtime Tool → Tab 8 (Khu Vực QC)** để tải hàng và nộp sản phẩm nhé!*`;
+
+        await guiThongBaoDiscord(CONFIG.CHANNEL_QC_GIAO_DL || CONFIG.CHANNEL_DONE_QC, notifyMsg);
+
+        let reply = `✅ Đã giao **${assignedLines.length} chap** cho **${memberName}** (Hạn: **${deadlineStr}**), tự động cập nhật Bảng Phụ và báo lên nhóm Discord!`;
+        if (warningLines.length > 0) reply += `\n\n⚠️ Lưu ý:\n${warningLines.join('\n')}`;
+        return { success: true, message: reply };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi giao deadline QC: ' + err.message };
+    }
+});
+
+// 8.4. QC xem danh sách deadline chưa làm trên BẢNG PHỤ (MANHWA & MANGA)
+ipcMain.handle('get-qc-pending-tasks', async (event, discordIdRaw) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleanId = String(discordIdRaw || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[cleanId];
+        if (!bietDanh) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong bảng Thanh_Vien!' };
+        }
+
+        const sheet2Data = await loadSheet2BothTabs();
+        const vnToday = layNgayVN();
+        const targetLower = bietDanh.toLowerCase().trim();
+        const tasks = [];
+
+        for (const [tabName, td] of Object.entries(sheet2Data)) {
+            for (let i = 2; i < td.rows.length; i++) {
+                const r = td.rows[i] || [];
+                const truyenRaw = td.seriesNames[i];
+                const chap = getCell(r, COL_S2.CHAP);
+                if (!truyenRaw || !chap) continue;
+
+                const qcWorkers = getCell(r, td.qcColIdx).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+                if (!qcWorkers.includes(targetLower)) continue;
+
+                // Nếu cột F (LINK SP) đã có dữ liệu tức là QC đã nộp rồi -> bỏ qua
+                const linkSP = getCell(r, COL_S2.LINK_SP);
+                if (linkSP !== "") continue;
+
+                const dlStr = getCell(r, COL_S2.DEADLINE);
+                const dlDate = parseDL(dlStr.split(' ')[0], vnToday);
+                const isOverdue = dlDate ? (vnToday.getTime() > dlDate.getTime()) : false;
+
+                tasks.push({
+                    sheetTab: tabName,
+                    rowIndex: i + 1,
+                    truyenRaw,
+                    chap,
+                    dlStr: dlStr || 'Chưa có',
+                    isOverdue
+                });
+            }
+        }
+
+        return { success: true, bietDanh, tasks };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi quét deadline QC trên Bảng Phụ: ' + err.message };
+    }
+});
+
+// 8.5. Triệu hồi Quản lý giao deadline QC (tag trực tiếp ID 1258290926661406771)
+ipcMain.handle('summon-qc-manager', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleanId = String((payload && payload.discordId) || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[cleanId];
+        if (!bietDanh) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong bảng Thanh_Vien!' };
+        }
+
+        const qty = Math.max(1, parseInt(payload.quantity, 10) || 1);
+        const managerId = String(payload.managerId || QC_MANAGER_DISCORD_ID).replace(/['"\s]/g, '');
+
+        const msg =
+            `📣 **TRIỆU HỒI QUẢN LÝ GIAO DEADLINE QC!** 📣\n` +
+            `👑 <@${managerId}> ơi! Bạn <@${cleanId}> (**${bietDanh}**) đang sẵn sàng nhận **${qty} chap** để QC ạ!`;
+
+        const ok = await guiThongBaoDiscord(CONFIG.CHANNEL_QC_GIAO_DL || CONFIG.CHANNEL_DONE_QC, msg);
+        if (!ok) return { success: false, message: '❌ Không gửi được tin nhắn triệu hồi lên Discord!' };
+        return { success: true, message: `✅ Đã triệu hồi Quản lý (<@${managerId}>) xin **${qty} chap** QC lên nhóm Discord!` };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi triệu hồi Quản lý: ' + err.message };
+    }
+});
+
+// Helper chống leak: kiểm tra QC có đúng là được giao chap này trên Bảng Phụ hay không
+async function verifyQCAuthorizedForChapter(discordId, bietDanh, bData, truyenName, chapStr) {
+    const isBossOrManager = (discordId === QC_MANAGER_DISCORD_ID) || /(boss|admin|lead|quản|ql|chủ|owner)/i.test(bData.role || '');
+    if (isBossOrManager) return { allowed: true, reason: 'ADMIN' };
+
+    const isQCRole = /\bqc\b/i.test(bData.role || '') || String(bData.role || '').toLowerCase().includes('qc');
+    if (!isQCRole) {
+        return { allowed: false, reason: `Tài khoản **${bietDanh}** không mang role QC.` };
+    }
+
+    const sheet2Data = await loadSheet2BothTabs();
+    const normTr = xoaRac(truyenName);
+    const chapLow = String(chapStr || '').trim().toLowerCase();
+    const targetLower = bietDanh.toLowerCase().trim();
+
+    for (const td of Object.values(sheet2Data)) {
+        for (let i = 2; i < td.rows.length; i++) {
+            const r = td.rows[i] || [];
+            if (td.seriesNames[i] && xoaRac(td.seriesNames[i]) === normTr && getCell(r, COL_S2.CHAP).toLowerCase() === chapLow) {
+                const qcWorkers = getCell(r, td.qcColIdx).toLowerCase().split(',').map(s => s.trim());
+                const linkSP = getCell(r, COL_S2.LINK_SP);
+                if (qcWorkers.includes(targetLower) && linkSP === "") {
+                    return { allowed: true, reason: 'ASSIGNED_QC' };
+                }
+            }
+        }
+    }
+
+    return {
+        allowed: false,
+        reason: `Bạn không (hoặc không còn) được giao QC chap **${truyenName} - Chap ${chapStr}** trên Bảng Phụ!`
+    };
+}
+
+// 8.6. Quét thư mục chap trên Drive trả về đúng tùy chọn hiện có (RAW / CLEAN / TYPE / EDIT)
+ipcMain.handle('scan-qc-folder-options', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const discordId = String((payload && payload.discordId) || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[discordId];
+        const bData = bankDataMap[discordId];
+        if (!bietDanh || !bData) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong hệ thống!' };
+        }
+
+        const truyen = String((payload && payload.truyen) || '').trim();
+        const chap = String((payload && payload.chap) || '').trim();
+        const info = thongTinMap[xoaRac(truyen)];
+        if (!info) return { success: false, message: `❌ Không tìm thấy thông tin bộ truyện "${truyen}".` };
+
+        const auth = await verifyQCAuthorizedForChapter(discordId, bietDanh, bData, info.tenGoc, chap);
+        if (!auth.allowed) {
+            await ghiNhatKyTaiAn(
+                `🚨 **[CẢNH BÁO QC QUÉT/TẢI TRÁI PHÉP]** — \`${layGioNgayVN()}\`\n` +
+                `👤 **${bietDanh}** (\`${discordId}\` | Role: ${bData.role || 'Trống'})\n` +
+                `📚 Cố mở: **${info.tenGoc}** — Chap **${chap}** (Đã bị chặn)`
+            );
+            return { success: false, message: `🔒 ${auth.reason}` };
+        }
+
+        const parentFolderId = extractDriveId(info.linkDrive);
+        if (!parentFolderId) return { success: false, message: '❌ Bộ truyện này chưa có Link Drive hợp lệ.' };
+
+        const { uploadDrive } = getUploadDrive();
+        const chapFolder = await findChildFolderInsensitive(uploadDrive, parentFolderId, [
+            chap, `chap ${chap}`, `c${chap}`, `chapter ${chap}`
+        ]);
+        if (!chapFolder) {
+            return { success: false, message: `❌ Không tìm thấy thư mục Chap "${chap}" trên Drive của bộ ${info.tenGoc}.` };
+        }
+
+        // Kiểm tra từng loại thực tế tồn tại trong thư mục Chap
+        const rawSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['RAW']);
+        const rawFiles = await listNonFolderFiles(uploadDrive, rawSub ? rawSub.id : chapFolder.id);
+        const hasRaw = rawFiles.length > 0;
+
+        const cleanSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['CLEAN']);
+        const hasClean = cleanSub ? (await listNonFolderFiles(uploadDrive, cleanSub.id)).length > 0 : false;
+
+        const typeSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['TYPE']);
+        const hasType = typeSub ? (await listNonFolderFiles(uploadDrive, typeSub.id)).length > 0 : false;
+
+        const editSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['EDIT']);
+        const hasEdit = editSub ? (await listNonFolderFiles(uploadDrive, editSub.id)).length > 0 : false;
+
+        return {
+            success: true,
+            options: { hasRaw, hasClean, hasType, hasEdit }
+        };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi quét thư mục chap: ' + err.message };
+    }
+});
+
+// 8.7. QC tải chọn lọc đúng các mục đã tick (chống leak: kiểm tra quyền + đóng mã MxxQ + log ẩn)
+ipcMain.handle('download-qc-selected', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const discordId = String((payload && payload.discordId) || '').replace(/['"\s]/g, '');
+        const bietDanh = thanhVienMap[discordId];
+        const bData = bankDataMap[discordId];
+        if (!bietDanh || !bData) {
+            return { success: false, message: '❌ ID Discord chưa được đăng ký trong hệ thống!' };
+        }
+
+        const truyen = String((payload && payload.truyen) || '').trim();
+        const chap = String((payload && payload.chap) || '').trim();
+        const selectedTargets = Array.isArray(payload.selectedTargets)
+            ? payload.selectedTargets.map(s => String(s).toUpperCase())
+            : [];
+
+        if (!truyen || !chap || selectedTargets.length === 0) {
+            return { success: false, message: '⚠️ Thiếu thông tin chap hoặc chưa chọn mục cần tải!' };
+        }
+
+        const info = thongTinMap[xoaRac(truyen)];
+        if (!info) return { success: false, message: `❌ Không tìm thấy thông tin bộ truyện "${truyen}".` };
+
+        // Chốt bảo mật: xác minh đúng người QC đang được giao chap này trên Bảng Phụ
+        const auth = await verifyQCAuthorizedForChapter(discordId, bietDanh, bData, info.tenGoc, chap);
+        if (!auth.allowed) {
+            await ghiNhatKyTaiAn(
+                `🚨 **[CẢNH BÁO QC TẢI TRỘM CHAP KHÔNG ĐƯỢC GIAO]** — \`${layGioNgayVN()}\`\n` +
+                `👤 **${bietDanh}** (\`${discordId}\` | Role: ${bData.role || 'Trống'})\n` +
+                `📚 Định tải [${selectedTargets.join(' + ')}]: **${info.tenGoc}** — Chap **${chap}** (Đã bị chặn)`
+            );
+            return { success: false, message: `🔒 ${auth.reason}` };
+        }
+
+        const parentFolderId = extractDriveId(info.linkDrive);
+        if (!parentFolderId) return { success: false, message: '❌ Bộ truyện này chưa có Link Drive hợp lệ.' };
+
+        const pick = await dialog.showOpenDialog(mainWindow, {
+            title: `Chọn thư mục lưu ${info.tenGoc} - Chap ${chap} (QC)`,
+            properties: ['openDirectory', 'createDirectory']
+        });
+        if (pick.canceled || !pick.filePaths || pick.filePaths.length === 0) {
+            return { success: false, message: '⚠️ Đã hủy thao tác tải xuống.' };
+        }
+
+        const { uploadDrive } = getUploadDrive();
+        const chapFolder = await findChildFolderInsensitive(uploadDrive, parentFolderId, [
+            chap, `chap ${chap}`, `c${chap}`, `chapter ${chap}`
+        ]);
+        if (!chapFolder) {
+            return { success: false, message: `❌ Không tìm thấy thư mục Chap "${chap}" trên Drive.` };
+        }
+
+        const safeTruyen = info.tenGoc.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const safeChap = chap.replace(/[<>:"/\\|?*]/g, '_').trim();
+        const rootDestDir = path.join(pick.filePaths[0], `${safeTruyen}_Chap_${safeChap}_QC`);
+
+        const downloadJobs = [];
+        const missingNotes = [];
+
+        for (const target of selectedTargets) {
+            if (target === 'RAW') {
+                const rawSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['RAW']);
+                const files = await listNonFolderFiles(uploadDrive, rawSub ? rawSub.id : chapFolder.id);
+                if (files.length > 0) {
+                    const dest = path.join(rootDestDir, 'RAW');
+                    files.forEach(f => downloadJobs.push({ label: 'RAW', file: f, destDir: dest }));
+                } else {
+                    missingNotes.push('⚠️ Không có file RAW.');
+                }
+            } else if (['CLEAN', 'TYPE', 'EDIT'].includes(target)) {
+                const sub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, [target]);
+                if (sub) {
+                    const files = await listNonFolderFiles(uploadDrive, sub.id);
+                    if (files.length > 0) {
+                        const dest = path.join(rootDestDir, target);
+                        files.forEach(f => downloadJobs.push({ label: target, file: f, destDir: dest }));
+                    } else {
+                        missingNotes.push(`⚠️ Thư mục ${target} đang trống.`);
+                    }
+                } else {
+                    missingNotes.push(`⚠️ Không tìm thấy thư mục ${target}.`);
+                }
+            }
+        }
+
+        if (downloadJobs.length === 0) {
+            return { success: false, message: `❌ Không có file nào để tải!\n${missingNotes.join('\n')}` };
+        }
+
+        // Đóng mã mờ làn QC (MxxQ) & tải về máy
+        const wmCfg = ROLE_WM_CONFIG.QC;
+        const wmCode = `M${bData.row}${wmCfg.suffix}`;
+        const savedCount = await executeDownloadJobs(uploadDrive, downloadJobs, wmCode, wmCfg.band, bData.row, 'qc');
+
+        // Ghi nhật ký tải ẩn về kênh riêng Boss
+        const countSummary = Object.entries(savedCount).map(([k, v]) => `${k}: ${v} file`).join(' | ');
+        await ghiNhatKyTaiAn(
+            `👁️ **[LOG TẢI QC]** — \`${layGioNgayVN()}\`\n` +
+            `👤 **${bietDanh}** (\`${discordId}\` | Mã mờ: \`${wmCode}\` | Role: ${bData.role || 'QC'})\n` +
+            `📚 **${info.tenGoc}** — Chap **${chap}**\n` +
+            `📦 Đã chọn tải: **${selectedTargets.join(' + ')}** (${countSummary})`
+        );
+
+        shell.openPath(rootDestDir).catch(() => {});
+
+        const detailLines = Object.entries(savedCount).map(([k, v]) => `- 📂 ${k}: **${v} file**`);
+        let summary = `✅ Tải xong cho **QC (${info.tenGoc} - Chap ${chap})**:\n${detailLines.join('\n')}`;
+        if (missingNotes.length > 0) summary += `\n\n${missingNotes.join('\n')}`;
+        summary += `\n📁 Thư mục lưu: ${rootDestDir}`;
+
+        return { success: true, message: summary };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi tải sản phẩm QC: ' + err.message };
+    }
+});
+
+// --- ADMIN: TRA CỨU MÃ TRUY VẾT (HỖ TRỢ M14 / M14R / M14C / M14T / M14Q / M14F) ---
+ipcMain.handle('tra-cuu-ma-truy-vet', async (event, rawCode) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleaned = String(rawCode || '').trim().toUpperCase();
+        const rowNum = parseInt(cleaned.replace(/[^\d]/g, ''), 10);
+        if (!rowNum) return { success: false, message: '⚠️ Vui lòng nhập mã hợp lệ (VD: M14, M14C, M14T, M14Q).' };
+
+        const suffixMap = {
+            R: 'Trans (tải RAW)',
+            C: 'Clean (tải RAW)',
+            T: 'Type (tải RAW + CLEAN)',
+            Q: 'QC (tải hàng kiểm duyệt)',
+            F: 'Fix (tải hàng sửa lỗi)'
+        };
+        const suffixMatch = cleaned.match(/\d+([RCTQF])$/);
+        const stageText = suffixMatch ? suffixMap[suffixMatch[1]] : 'Không rõ hậu tố (bản cũ)';
+
+        for (const [dId, info] of Object.entries(bankDataMap)) {
+            if (info.row === rowNum) {
+                const name = thanhVienMap[dId] || 'Không rõ';
+                return {
+                    success: true,
+                    message: `🎯 **KẾT QUẢ TRA CỨU MÃ ${cleaned}:**\n👤 Biệt danh: **${name}**\n🆔 Discord ID: \`${dId}\`\n📧 Email: ${info.email || 'Chưa ghi'}\n🏷️ Role bảng TV: ${info.role || 'Chưa ghi'}\n📥 Khâu tải file: **${stageText}**\n📍 Dòng số **${rowNum}** trên tab Thanh_Vien`
+                };
+            }
+        }
+        return { success: false, message: `❌ Không tìm thấy thành viên nào ứng với mã M${rowNum}.` };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi tra cứu: ' + err.message };
+    }
+});
+
+// ============================================================================
+// 9. ADMIN: TỰ ĐỘNG KHÓA QUYỀN TOÀN BỘ THƯ MỤC TRUYỆN TRÊN GOOGLE DRIVE
+// ============================================================================
+function getAllDriveClients() {
+    if (refreshTokens.length === 0) return [drive];
+    return refreshTokens.map(token => {
+        const authClient = new google.auth.OAuth2(CLIENT_ID, CLIENT_SECRET, "https://developers.google.com/oauthplayground");
+        authClient.setCredentials({ refresh_token: token });
+        return google.drive({ version: 'v3', auth: authClient });
+    });
+}
+
+async function lockSingleFolder(driveClients, folderId, whitelistEmails) {
+    let removedAnyone = 0;
+    let removedUsers = 0;
+    let permList = null;
+    let activeClient = null;
+
+    for (const client of driveClients) {
+        try {
+            const res = await client.permissions.list({
+                fileId: folderId,
+                fields: 'permissions(id, type, role, emailAddress, permissionDetails(inherited))',
+                pageSize: 100
+            });
+            permList = res.data.permissions || [];
+            activeClient = client;
+            break;
+        } catch (e) {}
+    }
+
+    if (!permList || !activeClient) {
+        return { ok: false, removedAnyone: 0, removedUsers: 0 };
+    }
+
+    for (const p of permList) {
+        if (p.role === 'owner') continue;
+
+        if (Array.isArray(p.permissionDetails) && p.permissionDetails.length > 0) {
+            const allInherited = p.permissionDetails.every(d => d.inherited === true);
+            if (allInherited) continue;
+        }
+
+        const isPublic = (p.type === 'anyone' || p.type === 'domain');
+        const emailLower = (p.emailAddress || '').toLowerCase().trim();
+        const isUnauthorizedUser = (p.type === 'user' && emailLower && !whitelistEmails.has(emailLower));
+
+        if (!isPublic && !isUnauthorizedUser) continue;
+
+        let deleted = false;
+        const orderedClients = [activeClient, ...driveClients.filter(c => c !== activeClient)];
+        for (const client of orderedClients) {
+            try {
+                await client.permissions.delete({ fileId: folderId, permissionId: p.id });
+                deleted = true;
+                break;
+            } catch (e) {}
+        }
+
+        if (deleted) {
+            if (isPublic) removedAnyone++;
+            else removedUsers++;
+            await new Promise(r => setTimeout(r, 200));
+        }
+    }
+
+    return { ok: true, removedAnyone, removedUsers };
+}
+
+async function listSubFoldersOnly(driveClient, parentId) {
+    let folders = [], pt = null;
+    do {
+        const res = await driveClient.files.list({
+            q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+            fields: 'nextPageToken, files(id, name)',
+            pageSize: 1000,
+            pageToken: pt
+        });
+        folders = folders.concat(res.data.files || []);
+        pt = res.data.nextPageToken;
+    } while (pt);
+    return folders;
+}
+
+ipcMain.handle('khoa-toan-bo-drive', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+
+        const extraEmailsRaw = String((payload && payload.extraEmails) || '');
+        const deepScan = Boolean(payload && payload.deepScan);
+
+        const driveClients = getAllDriveClients();
+        const whitelistEmails = new Set();
+
+        extraEmailsRaw
+            .split(/[,;\n\s]+/)
+            .map(e => e.trim().toLowerCase())
+            .filter(e => e.includes('@'))
+            .forEach(e => whitelistEmails.add(e));
+
+        for (const client of driveClients) {
+            try {
+                const about = await client.about.get({ fields: 'user(emailAddress)' });
+                const sysEmail = about?.data?.user?.emailAddress;
+                if (sysEmail) whitelistEmails.add(sysEmail.toLowerCase().trim());
+            } catch (e) {}
+        }
+
+        const seenIds = new Set();
+        const seriesList = [];
+        for (const info of Object.values(thongTinMap)) {
+            const fid = extractDriveId(info.linkDrive);
+            if (fid && !seenIds.has(fid)) {
+                seenIds.add(fid);
+                seriesList.push({ tenGoc: info.tenGoc, folderId: fid });
+            }
+        }
+
+        if (seriesList.length === 0) {
+            return { success: false, message: '❌ Không tìm thấy Link Drive bộ truyện nào trong bảng Thong_Tin_Truyen!' };
+        }
+
+        let totalFoldersLocked = 0;
+        let totalAnyoneRemoved = 0;
+        let totalUsersRemoved = 0;
+        let failedSeries = [];
+
+        for (let i = 0; i < seriesList.length; i++) {
+            const s = seriesList[i];
+            if (mainWindow) {
+                mainWindow.webContents.send('lock-progress', {
+                    current: i + 1,
+                    total: seriesList.length,
+                    label: s.tenGoc
+                });
+            }
+
+            const rootRes = await lockSingleFolder(driveClients, s.folderId, whitelistEmails);
+            if (!rootRes.ok) {
+                failedSeries.push(s.tenGoc);
+                continue;
+            }
+
+            totalFoldersLocked++;
+            totalAnyoneRemoved += rootRes.removedAnyone;
+            totalUsersRemoved += rootRes.removedUsers;
+
+            if (deepScan) {
+                try {
+                    const chapFolders = await listSubFoldersOnly(driveClients[0], s.folderId);
+                    for (const cf of chapFolders) {
+                        const cRes = await lockSingleFolder(driveClients, cf.id, whitelistEmails);
+                        if (cRes.ok) {
+                            totalFoldersLocked++;
+                            totalAnyoneRemoved += cRes.removedAnyone;
+                            totalUsersRemoved += cRes.removedUsers;
+                        }
+                        try {
+                            const roleFolders = await listSubFoldersOnly(driveClients[0], cf.id);
+                            for (const rf of roleFolders) {
+                                const rRes = await lockSingleFolder(driveClients, rf.id, whitelistEmails);
+                                if (rRes.ok) {
+                                    totalFoldersLocked++;
+                                    totalAnyoneRemoved += rRes.removedAnyone;
+                                    totalUsersRemoved += rRes.removedUsers;
+                                }
+                            }
+                        } catch (e) {}
+                    }
+                } catch (e) {}
+            }
+        }
+
+        let msg = `🔒 **ĐÃ KHÓA QUYỀN DRIVE HOÀN TẤT!**\n` +
+                  `- 📚 Số bộ truyện đã quét: **${seriesList.length}**\n` +
+                  `- 📁 Tổng thư mục đã kiểm tra: **${totalFoldersLocked}**\n` +
+                  `- 🌐 Đã tắt link công khai (Anyone): **${totalAnyoneRemoved} lượt**\n` +
+                  `- 👤 Đã gỡ quyền Gmail thành viên: **${totalUsersRemoved} lượt**\n` +
+                  `- 🛡️ Email hệ thống & ngoại lệ được giữ nguyên: ${Array.from(whitelistEmails).join(', ') || 'Chỉ chủ sở hữu'}`;
+
+        if (failedSeries.length > 0) {
+            msg += `\n\n⚠️ **Không đủ quyền khóa (${failedSeries.length} bộ — có thể do acc khác sở hữu):**\n- ${failedSeries.join('\n- ')}`;
+        }
+
+        return { success: true, message: msg };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi khóa quyền Drive: ' + err.message };
     }
 });

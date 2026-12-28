@@ -16,7 +16,7 @@
             padding: 18px;
             user-select: none;
         }
-        /* Thanh điều hướng 2 hàng (Hàng 1: 4 nút | Hàng 2: 5 nút màu) */
+        /* Thanh điều hướng 9 Tab gọn gàng */
         .nav-row-4 {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
@@ -54,10 +54,9 @@
         .btn-green { background-color: #2d9d5b; color: #fff; }
         .btn-red { background-color: #d83c3e; color: #fff; }
         .btn-purple { background-color: #8e44ad; color: #fff; }
-        .btn-orange { background-color: #e67e22; color: #fff; }
         .btn-teal { background-color: #16a085; color: #fff; }
+        .btn-orange { background-color: #e67e22; color: #fff; }
 
-        /* Khung nội dung từng Tab */
         .tab-content {
             display: none;
             background-color: #292b2f;
@@ -91,6 +90,7 @@
         input[type="text"],
         input[type="password"],
         input[type="number"],
+        input[type="file"],
         select,
         textarea {
             width: 100%;
@@ -104,10 +104,6 @@
         }
         input:focus, select:focus, textarea:focus {
             border-color: #5865F2;
-        }
-        textarea {
-            resize: vertical;
-            min-height: 90px;
         }
         .action-btn {
             width: 100%;
@@ -156,13 +152,78 @@
             margin-top: 15px;
             border: 1px solid #40444b;
         }
+        .lock-screen {
+            max-width: 440px;
+            margin: 24px auto;
+            background-color: #36393f;
+            padding: 24px;
+            border-radius: 8px;
+            border: 1px solid #4f545c;
+            text-align: center;
+        }
+        .lock-screen h3 {
+            margin: 0 0 8px 0;
+            color: #faa61a;
+        }
+        .lock-screen p {
+            margin: 0 0 18px 0;
+            font-size: 13px;
+            color: #b9bbbe;
+        }
+        .pill-switch {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .pill-btn {
+            padding: 11px;
+            border-radius: 6px;
+            border: 1px solid #40444b;
+            background-color: #2f3136;
+            color: #b9bbbe;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .pill-btn.active {
+            background-color: #16a085;
+            color: #ffffff;
+            border-color: #1abc9c;
+        }
+        .dl-option-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 10px 0 12px 0;
+        }
+        .dl-option-chip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background-color: #202225;
+            border: 1px solid #4f545c;
+            padding: 9px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #ffffff;
+        }
+        .dl-option-chip:hover {
+            border-color: #1abc9c;
+        }
+        .dl-option-chip input {
+            width: auto;
+            margin: 0;
+        }
         .progress-wrapper {
             display: none;
             margin-top: 12px;
             background: #18191c;
             border-radius: 5px;
             overflow: hidden;
-            height: 22px;
+            height: 24px;
             position: relative;
             border: 1px solid #40444b;
         }
@@ -179,7 +240,7 @@
             right: 0;
             text-align: center;
             font-size: 12px;
-            line-height: 22px;
+            line-height: 24px;
             color: #fff;
             font-weight: bold;
         }
@@ -187,10 +248,10 @@
 </head>
 <body>
 
-    <!-- DANH SÁCH GỢI Ý TÊN TRUYỆN DÙNG CHUNG CHO TOÀN BỘ APP -->
+    <!-- DANH SÁCH GỢI Ý TÊN TRUYỆN DÙNG CHUNG -->
     <datalist id="danh_sach_truyen"></datalist>
 
-    <!-- THANH MENU 9 TAB (Đã bỏ Tab 3 cũ và gộp vào Tab 1) -->
+    <!-- THANH MENU 9 TAB (BỎ TAB AI DỊCH, THÊM TAB QC RIÊNG) -->
     <div class="nav-row-4">
         <button class="tab-btn active" onclick="openTab('tabDone', this)">1. Báo Done & Nộp SP</button>
         <button class="tab-btn" onclick="openTab('tabChapMoi', this)">2. Thêm Chap</button>
@@ -198,18 +259,17 @@
         <button class="tab-btn" onclick="openTab('tabXinNghi', this)">4. Xin Nghỉ</button>
     </div>
     <div class="nav-row-5">
-        <button class="tab-btn btn-green" onclick="openTab('tabDeadline', this)">5. Deadline</button>
+        <button class="tab-btn btn-green" onclick="openTab('tabDeadline', this)">5. Deadline & Tải Hàng</button>
         <button class="tab-btn btn-red" onclick="openTab('tabDoiHan', this)">6. Dời Hạn</button>
         <button class="tab-btn btn-purple" onclick="openTab('tabVi', this)">7. Ví & BXH</button>
-        <button class="tab-btn btn-orange" onclick="openTab('tabAdmin', this)">8. Quản Trị</button>
-        <button class="tab-btn btn-teal" onclick="openTab('tabAIDich', this)">9. AI Dịch</button>
+        <button class="tab-btn btn-teal" onclick="openTab('tabQC', this)">8. Khu Vực QC</button>
+        <button class="tab-btn btn-orange" onclick="openTab('tabAdmin', this)">9. Quản Trị</button>
     </div>
 
     <!-- ========================================================================= -->
-    <!-- TAB 1: BÁO DONE & NỘP SẢN PHẨM (TÍCH HỢP TẤT CẢ ROLE)                     -->
+    <!-- TAB 1: BÁO DONE & NỘP SẢN PHẨM (EDIT FULL / TYPE / CLEAN / TRANS / FIX)   -->
     <!-- ========================================================================= -->
     <div id="tabDone" class="tab-content active">
-        <!-- Ô 1: ID Discord | Ô 2: Role nằm ngay bên cạnh -->
         <div class="row-2col">
             <div class="form-group">
                 <label>ID Discord của bạn:</label>
@@ -222,13 +282,12 @@
                     <option value="TYPE">Type</option>
                     <option value="CLEAN">Clean</option>
                     <option value="TRANS">Trans</option>
-                    <option value="QC">QC (Nộp SP & gắn link bảng phụ)</option>
-                    <option value="FIX">Đã Fix (Nộp file đã sửa)</option>
+                    <option value="FIX">Đã Fix (Tải file sửa & nộp bản đã Fix)</option>
                 </select>
             </div>
         </div>
 
-        <!-- KHU VỰC 1: DÀNH CHO EDIT FULL / TYPE / CLEAN / TRANS -->
+        <!-- KHU VỰC 1: EDIT FULL / TYPE / CLEAN / TRANS -->
         <div id="section_scan_done">
             <button class="action-btn" onclick="loadDoneTasks()" style="background-color: #5865F2;">
                 🔍 Quét Deadline Đang Có Trên Bảng
@@ -238,7 +297,6 @@
                 <label style="color: #43b581; font-weight: bold;">1. Chọn deadline muốn báo DONE:</label>
                 <div id="danhSachTask_done" style="margin-top: 10px; margin-bottom: 15px; max-height: 220px; overflow-y: auto;"></div>
 
-                <!-- Khối nộp sản phẩm bắt buộc (Hiện cho Edit Full / Clean / Type, Ẩn khi chọn Trans) -->
                 <div id="box_nop_sp_done" style="border-top: 1px solid #4f545c; padding-top: 15px; margin-top: 10px;">
                     <label style="color: #faa61a; font-weight: bold; margin-bottom: 10px;">
                         2. Nộp Sản Phẩm (Bắt buộc phải nộp sản phẩm khi báo Done):
@@ -264,36 +322,45 @@
             </div>
         </div>
 
-        <!-- KHU VỰC 2: DÀNH CHO QC & ĐÃ FIX (GIỮ NGUYÊN NHƯ CŨ) -->
-        <div id="section_qc_done" class="sub-box" style="display: none; margin-top: 0;">
-            <div class="form-group">
-                <label>Tên Truyện:</label>
-                <input type="text" id="qc_truyen" list="danh_sach_truyen" placeholder="Nhập hoặc chọn tên truyện...">
-            </div>
-            <div class="form-group">
-                <label>Số Chap:</label>
-                <input type="text" id="qc_chap" placeholder="VD: 16">
-            </div>
-            <div class="form-group" id="group_qc_note">
-                <label>Ghi chú (Note) cho QC:</label>
-                <input type="text" id="qc_note" placeholder="VD: Sót text trang 3, lỗi typo nhiều...">
-            </div>
-            <div class="form-group">
-                <label>Cách 1 — Dán Link Folder Drive chứa sản phẩm / Link QC:</label>
-                <input type="text" id="qc_link" placeholder="Dán link Google Drive (https://...) vào đây...">
-            </div>
-            <div class="form-group">
-                <label>Cách 2 — Hoặc tải lên File nén (.ZIP) từ máy tính:</label>
-                <div style="display: flex; gap: 10px;">
-                    <input type="text" id="qc_zip_path" placeholder="Chưa chọn file .zip nào..." readonly style="flex: 1;">
-                    <button type="button" class="action-btn" onclick="chonFileZipChung('qc_zip_path')" style="width: auto; margin-top: 0; padding: 0 16px; background-color: #4f545c;">
-                        📁 Chọn File ZIP
-                    </button>
+        <!-- KHU VỰC 2: ĐÃ FIX -->
+        <div id="section_fix_done" class="sub-box" style="display: none; margin-top: 0;">
+            <div class="row-2col">
+                <div class="form-group">
+                    <label>Tên Truyện:</label>
+                    <input type="text" id="fix_truyen" list="danh_sach_truyen" placeholder="Nhập hoặc chọn tên truyện...">
+                </div>
+                <div class="form-group" style="max-width: 180px;">
+                    <label>Số Chap:</label>
+                    <input type="text" id="fix_chap" placeholder="VD: 16">
                 </div>
             </div>
-            <button class="action-btn" onclick="submitQCFromTab1()" style="background-color: #5865F2;">
-                🚀 Nộp Sản Phẩm / Gắn Link
-            </button>
+
+            <div style="background: #2f3136; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #40444b;">
+                <label style="color: #1abc9c; font-weight: bold; margin-bottom: 8px;">📥 1. Tải File Note QC / Thành Phẩm Về Sửa (Đóng mã truy vết riêng):</label>
+                <button type="button" class="action-btn btn-teal" onclick="taiHangFixFromTab1()" style="margin-top: 0;">
+                    ⬇️ Tải File QC / Thành Phẩm Để Fix
+                </button>
+            </div>
+
+            <div style="border-top: 1px solid #4f545c; padding-top: 14px;">
+                <label style="color: #faa61a; font-weight: bold; margin-bottom: 10px;">📤 2. Nộp Sản Phẩm Đã Fix:</label>
+                <div class="form-group">
+                    <label>Cách 1 — Dán Link Folder Drive chứa file đã Fix:</label>
+                    <input type="text" id="fix_link" placeholder="Dán link Google Drive (https://...) vào đây...">
+                </div>
+                <div class="form-group">
+                    <label>Cách 2 — Hoặc tải lên File nén (.ZIP) từ máy tính:</label>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" id="fix_zip_path" placeholder="Chưa chọn file .zip nào..." readonly style="flex: 1;">
+                        <button type="button" class="action-btn" onclick="chonFileZipChung('fix_zip_path')" style="width: auto; margin-top: 0; padding: 0 16px; background-color: #4f545c;">
+                            📁 Chọn File ZIP
+                        </button>
+                    </div>
+                </div>
+                <button class="action-btn" onclick="submitFixFromTab1()" style="background-color: #5865F2;">
+                    🚀 Nộp Sản Phẩm Đã Fix
+                </button>
+            </div>
         </div>
 
         <div id="progress_done" class="progress-wrapper">
@@ -328,7 +395,6 @@
             <input type="text" id="nv_id" placeholder="Nhập ID Discord...">
         </div>
 
-        <!-- Phần A: Bốc Việc Ngẫu Nhiên -->
         <div class="sub-box" style="margin-top: 0;">
             <label style="color: #5865F2; font-weight: bold; margin-bottom: 10px;">🎲 1. Bốc Việc Ngẫu Nhiên Trên Bảng:</label>
             <div class="row-2col">
@@ -361,7 +427,6 @@
             <button class="action-btn" onclick="submitBocViecRandom()">🎲 Bốc Việc Ngay</button>
         </div>
 
-        <!-- Phần B: Kho Hàng Drop -->
         <div class="sub-box">
             <label style="color: #43b581; font-weight: bold; margin-bottom: 10px;">📦 2. Kho Hàng Drop (Nhặt Chap Trống / Nhượng Lại):</label>
             <button class="action-btn" onclick="loadDroppedTasks()" style="background-color: #4f545c;">
@@ -412,14 +477,21 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- TAB 5: XEM DEADLINE CÁ NHÂN                                               -->
+    <!-- TAB 5: XEM DEADLINE CÁ NHÂN & TẢI RAW / CLEAN (TRANS / CLEAN / TYPE)      -->
     <!-- ========================================================================= -->
     <div id="tabDeadline" class="tab-content">
         <div class="form-group">
             <label>ID Discord của bạn:</label>
             <input type="text" id="dl_id" placeholder="Nhập ID Discord...">
         </div>
-        <button class="action-btn btn-green" onclick="checkMyDeadline()">📅 Xem Toàn Bộ Deadline Đang Ôm</button>
+        <button class="action-btn btn-green" onclick="checkMyDeadline()">📅 Xem Deadline & Nút Tải Tài Liệu</button>
+
+        <div id="progress_dl" class="progress-wrapper">
+            <div id="progress_bar_dl" class="progress-bar"></div>
+            <div id="progress_text_dl" class="progress-text">Đang tải...</div>
+        </div>
+
+        <div id="danhSachDeadline_dl" style="margin-top: 15px;"></div>
         <div id="status_dl" class="status"></div>
     </div>
 
@@ -463,83 +535,289 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- TAB 8: QUẢN TRỊ VIÊN (ADMIN)                                              -->
+    <!-- TAB 8: KHU VỰC RIÊNG CHO QC (NHÂN SỰ QC & QUẢN LÝ QC)                     -->
     <!-- ========================================================================= -->
-    <div id="tabAdmin" class="tab-content">
-        <div class="form-group">
-            <label>Mật khẩu Quản Trị Viên:</label>
-            <input type="password" id="admin_pass" placeholder="Nhập mật khẩu Admin...">
+    <div id="tabQC" class="tab-content">
+        <!-- Chọn vai trò trong Tab QC -->
+        <div class="pill-switch">
+            <button type="button" id="btn_qc_role_member" class="pill-btn active" onclick="switchQCRoleView('MEMBER')">
+                🔍 Nhân Sự QC (Xem DL / Tải / Nộp / Xin Việc)
+            </button>
+            <button type="button" id="btn_qc_role_manager" class="pill-btn" onclick="switchQCRoleView('MANAGER')">
+                👑 Quản Lý Giao Deadline QC (Mã khóa)
+            </button>
         </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
-            <button class="action-btn btn-orange" onclick="adminReloadData()">⚡ Tải Lại Dữ Liệu Sheets Mới Nhất</button>
-            <button class="action-btn" onclick="adminCheckHan()" style="background-color: #d83c3e;">⏰ Tổng Kết Deadline Trễ / Đến Hạn</button>
-            <button class="action-btn" onclick="adminDongBo()" style="background-color: #2d9d5b;">💵 Đồng Bộ Lương & Thầu Chính</button>
-            <button class="action-btn" onclick="adminDonDep()" style="background-color: #8e44ad;">🧹 Dọn Dẹp Các Chap "Done QC"</button>
-        </div>
-        <div class="sub-box" style="margin-top: 0;">
-            <label style="color: #faa61a;">🎁 Dời Hạn Đồng Loạt Toàn Bảng Làm Việc:</label>
-            <div class="row-2col" style="margin-bottom: 0;">
-                <div class="form-group">
-                    <input type="number" id="admin_songay_doi" value="1" placeholder="Nhập số ngày muốn cộng thêm (VD: 1)...">
-                </div>
-                <button class="action-btn" onclick="adminDoiDLTong()" style="width: auto; padding: 10px 20px; margin-top: 0;">
-                    🚀 Dời Hạn Toàn Team
+
+        <!-- ===================================================================== -->
+        <!-- PHÂN KHU 8A: DÀNH CHO NHÂN SỰ QC                                      -->
+        <!-- ===================================================================== -->
+        <div id="qc_member_panel">
+            <div class="form-group">
+                <label>ID Discord của bạn (QC):</label>
+                <input type="text" id="qc_id" placeholder="Nhập ID Discord của bạn...">
+            </div>
+
+            <!-- 1. XEM DEADLINE QC TRÊN BẢNG PHỤ & TẢI CHỌN LỌC CHỐNG LEAK -->
+            <div class="sub-box" style="margin-top: 0;">
+                <label style="color: #43b581; font-weight: bold;">📋 1. Deadline QC Đang Ôm (Xem từ Bảng Phụ) & Tải Sản Phẩm Chống Leak:</label>
+                <button type="button" class="action-btn btn-green" onclick="loadQCPendingTasks()">
+                    🔍 Quét Deadline QC Chưa Làm Trên Bảng Phụ
                 </button>
-            </div>
-        </div>
-        <div id="status_admin" class="status"></div>
-    </div>
 
-    <!-- ========================================================================= -->
-    <!-- TAB 9: AI DỊCH THUẬT & ĐỌC ẢNH RAW                                        -->
-    <!-- ========================================================================= -->
-    <div id="tabAIDich" class="tab-content">
-        <!-- Khu vực 1: Dịch thuật đoạn văn -->
-        <div class="sub-box" style="margin-top: 0;">
-            <label style="color: #1abc9c; font-weight: bold;">📝 1. Dịch Đoạn Văn RAW Sang Tiếng Việt Tự Nhiên:</label>
-            <div class="form-group">
-                <label>Văn bản RAW cần dịch:</label>
-                <textarea id="ai_doanvan" placeholder="Dán lời thoại / văn bản RAW vào đây..."></textarea>
-            </div>
-            <div class="form-group">
-                <label>Ngữ cảnh / Ghi chú xưng hô (không bắt buộc):</label>
-                <input type="text" id="ai_ghichu" placeholder="VD: Nam chính nói với nữ chính, xưng anh - em, bối cảnh cổ trang...">
-            </div>
-            <button class="action-btn btn-teal" onclick="submitDichThu()">🤖 Dịch Đoạn Văn</button>
-        </div>
+                <div id="qc_pending_list" style="margin-top: 12px; max-height: 240px; overflow-y: auto;"></div>
 
-        <!-- Khu vực 2: Đọc & Dịch trực tiếp từ Ảnh RAW -->
-        <div class="sub-box">
-            <label style="color: #faa61a; font-weight: bold;">🖼️ 2. Đọc & Dịch Văn Bản Từ Hình Ảnh RAW (OCR):</label>
-            <div class="form-group">
-                <label>Chọn file ảnh RAW (.png, .jpg, .webp):</label>
-                <div style="display: flex; gap: 10px;">
-                    <input type="text" id="ai_raw_path" placeholder="Chưa chọn ảnh RAW nào..." readonly style="flex: 1;">
-                    <button type="button" class="action-btn" onclick="chonAnhRawAI()" style="width: auto; margin-top: 0; padding: 0 16px; background-color: #4f545c;">
-                        🖼️ Chọn Ảnh RAW
+                <!-- Bảng tùy chọn tải lọc theo thư mục thực tế (Chỉ hiện TYPE hoặc EDIT tùy thư mục trên Drive) -->
+                <div id="qc_selective_download_box" style="display: none; margin-top: 12px; padding: 14px; background: #292b2f; border: 1px solid #1abc9c; border-radius: 6px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <label id="qc_dl_target_title" style="color: #1abc9c; margin: 0;">📥 Chọn file cần tải cho ...</label>
+                        <button type="button" onclick="closeQCSelectiveBox()" style="background: transparent; border: none; color: #b9bbbe; cursor: pointer; font-weight: bold;">✖ Đóng</button>
+                    </div>
+                    <div style="font-size: 12.5px; color: #b9bbbe; margin-bottom: 8px;">
+                        Chỉ hiển thị đúng các thành phần có trên Drive. Ảnh tải về tự động đóng mã truy vết ẩn & ghi nhật ký chống leak.
+                    </div>
+                    <div id="qc_dl_options_container" class="dl-option-grid"></div>
+                    <button type="button" class="action-btn btn-teal" onclick="submitQCSelectiveDownload()" style="margin-top: 4px;">
+                        ⬇️ Tải Các Mục Đã Chọn Về Máy
                     </button>
                 </div>
             </div>
-            <div class="form-group">
-                <label>Ghi chú hướng dẫn AI đọc ảnh:</label>
-                <input type="text" id="ai_raw_note" placeholder="VD: Dịch cả SFX, xưng hô tôi - cậu...">
+
+            <!-- 2. TRIỆU HỒI QUẢN LÝ GIAO DEADLINE CHO QC -->
+            <div class="sub-box">
+                <label style="color: #faa61a; font-weight: bold;">📢 2. Triệu Hồi Quản Lý Giao Thêm Deadline QC:</label>
+                <div class="row-2col" style="margin-bottom: 0; margin-top: 8px;">
+                    <div class="form-group">
+                        <label>Số lượng deadline muốn nhận:</label>
+                        <input type="number" id="qc_summon_qty" value="2" min="1" max="20" placeholder="VD: 3">
+                    </div>
+                    <button type="button" class="action-btn" onclick="summonManagerForQC()" style="width: auto; margin-top: 0; padding: 11px 18px; background-color: #e67e22; white-space: nowrap;">
+                        📣 Triệu Hồi Quản Lý Giao DL
+                    </button>
+                </div>
             </div>
-            <button class="action-btn" onclick="submitDocRaw()" style="background-color: #e67e22;">🔍 Quét & Dịch Ảnh RAW</button>
+
+            <!-- 3. NỘP SẢN PHẨM ĐÃ QC (TỰ GẮN LINK BẢNG PHỤ + TỰ TICK CỘT S) -->
+            <div class="sub-box">
+                <label style="color: #5865F2; font-weight: bold; margin-bottom: 10px;">📤 3. Nộp Sản Phẩm Đã QC:</label>
+                <div class="row-2col">
+                    <div class="form-group">
+                        <label>Tên Truyện (chọn từ danh sách trên hoặc gõ tay):</label>
+                        <input type="text" id="qc_submit_truyen" list="danh_sach_truyen" placeholder="Nhập hoặc chọn tên truyện...">
+                    </div>
+                    <div class="form-group" style="max-width: 180px;">
+                        <label>Số Chap:</label>
+                        <input type="text" id="qc_submit_chap" placeholder="VD: 16">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Ghi chú (Note) cho QC:</label>
+                    <input type="text" id="qc_submit_note" placeholder="VD: Sót text trang 3, lỗi typo nhiều...">
+                </div>
+                <div class="form-group">
+                    <label>Cách 1 — Dán Link Folder Drive chứa sản phẩm QC:</label>
+                    <input type="text" id="qc_submit_link" placeholder="Dán link Google Drive (https://...) vào đây...">
+                </div>
+                <div class="form-group">
+                    <label>Cách 2 — Hoặc tải lên File nén (.ZIP) từ máy tính:</label>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" id="qc_submit_zip" placeholder="Chưa chọn file .zip nào..." readonly style="flex: 1;">
+                        <button type="button" class="action-btn" onclick="chonFileZipChung('qc_submit_zip')" style="width: auto; margin-top: 0; padding: 0 16px; background-color: #4f545c;">
+                            📁 Chọn File ZIP
+                        </button>
+                    </div>
+                </div>
+                <button type="button" class="action-btn" onclick="submitQCProduct()" style="background-color: #5865F2;">
+                    🚀 Nộp Sản Phẩm Đã QC (Gắn Link Bảng Phụ & Tick Cột S)
+                </button>
+            </div>
         </div>
 
-        <div id="status_ai" class="status"></div>
+        <!-- ===================================================================== -->
+        <!-- PHÂN KHU 8B: DÀNH CHO QUẢN LÝ QC (BẮT BUỘC MÃ KHÓA 2525)              -->
+        <!-- ===================================================================== -->
+        <div id="qc_manager_panel" style="display: none;">
+            <!-- Màn hình khóa Quản lý QC -->
+            <div id="qc_manager_lock_screen" class="lock-screen">
+                <h3>🔐 Khu Vực Quản Lý Giao Deadline QC</h3>
+                <p>Nhập mã khóa quản lý để chọn thành viên và giao chap chưa QC.</p>
+                <div class="form-group" style="text-align: left;">
+                    <input type="password" id="qc_mgr_pass" placeholder="Nhập mã khóa quản lý..." onkeydown="if(event.key==='Enter') unlockQCManager()">
+                </div>
+                <button type="button" class="action-btn btn-teal" onclick="unlockQCManager()">🔓 Mở Khóa Quản Lý QC</button>
+            </div>
+
+            <!-- Nội dung sau khi mở khóa bằng mã 2525 -->
+            <div id="qc_manager_unlocked" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <span style="color: #43b581; font-weight: bold;">🔓 Đã mở khóa chế độ Quản Lý Giao Deadline QC</span>
+                    <button type="button" onclick="lockQCManager()" style="background: #4f545c; color: #fff; border: none; border-radius: 5px; padding: 6px 12px; cursor: pointer; font-weight: 600;">
+                        🔒 Khóa Lại
+                    </button>
+                </div>
+
+                <div class="sub-box" style="margin-top: 0;">
+                    <div class="row-2col">
+                        <div class="form-group">
+                            <label>1. Chọn Thành Viên QC:</label>
+                            <select id="qc_mgr_member_select">
+                                <option value="">-- Bấm tải danh sách hoặc đợi nạp --</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="max-width: 240px;">
+                            <label>2. Số ngày hạn (Hạn: <span id="qc_mgr_dl_preview" style="color: #43b581;">--/--</span>):</label>
+                            <input type="number" id="qc_mgr_days" value="2" min="1" max="30" oninput="updateQCMgrDeadlinePreview()">
+                        </div>
+                    </div>
+
+                    <div class="row-2col" style="margin-bottom: 10px;">
+                        <button type="button" class="action-btn" onclick="loadUnQCChapters()" style="margin-top: 0; background-color: #5865F2;">
+                            🔍 Quét Các Chap Chưa QC Trên Bảng Làm Việc
+                        </button>
+                        <div class="form-group" style="max-width: 260px;">
+                            <input type="text" id="qc_mgr_search" placeholder="Lọc nhanh theo tên truyện..." oninput="renderUnQCChaptersList()">
+                        </div>
+                    </div>
+
+                    <div id="qc_mgr_chapters_box" style="display: none; margin-top: 12px;">
+                        <label style="color: #faa61a; font-weight: bold;">3. Tick chọn các chap muốn giao cho bạn QC này:</label>
+                        <div id="qc_mgr_chapters_list" style="margin-top: 8px; margin-bottom: 14px; max-height: 260px; overflow-y: auto;"></div>
+
+                        <button type="button" class="action-btn btn-green" onclick="submitAssignQCDeadlines()">
+                            🚀 Giao Deadline QC (Điền Tên Vào Bảng Phụ & Báo Nhóm)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="progress_qc" class="progress-wrapper">
+            <div id="progress_bar_qc" class="progress-bar"></div>
+            <div id="progress_text_qc" class="progress-text">Đang xử lý...</div>
+        </div>
+        <div id="status_qc" class="status"></div>
     </div>
 
     <!-- ========================================================================= -->
-    <!-- JAVASCRIPT ĐIỀU KHIỂN TOÀN BỘ 9 TAB (KHỚP 100% VỚI PRELOAD.JS & MAIN.JS)  -->
+    <!-- TAB 9: QUẢN TRỊ VIÊN (BẮT BUỘC NHẬP MẬT KHẨU MỚI HIỂN THỊ NỘI DUNG)       -->
+    <!-- ========================================================================= -->
+    <div id="tabAdmin" class="tab-content">
+        <!-- Màn hình khóa (mặc định hiển thị) -->
+        <div id="admin_lock_screen" class="lock-screen">
+            <h3>🔒 Khu Vực Quản Trị Viên</h3>
+            <p>Vui lòng nhập mật khẩu Quản Trị để xem và sử dụng các chức năng hệ thống.</p>
+            <div class="form-group" style="text-align: left;">
+                <input type="password" id="admin_pass" placeholder="Nhập mật khẩu Quản Trị..." onkeydown="if(event.key==='Enter') unlockAdminPanel()">
+            </div>
+            <button type="button" class="action-btn btn-orange" onclick="unlockAdminPanel()">🔓 Mở Khóa Quản Trị</button>
+            <div id="status_admin_lock" style="margin-top: 10px; font-size: 13px; color: #f04747;"></div>
+        </div>
+
+        <!-- Toàn bộ công cụ Quản trị (ẩn hoàn toàn cho tới khi mở khóa thành công) -->
+        <div id="admin_unlocked_content" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <span style="color: #43b581; font-weight: bold;">🔓 Đã xác thực Quản Trị Viên</span>
+                <button type="button" onclick="lockAdminPanel()" style="background: #d83c3e; color: #fff; border: none; border-radius: 5px; padding: 7px 14px; cursor: pointer; font-weight: 600;">
+                    🔒 Khóa Tab Quản Trị
+                </button>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
+                <button class="action-btn btn-orange" onclick="adminReloadData()">⚡ Tải Lại Dữ Liệu Sheets Mới Nhất</button>
+                <button class="action-btn" onclick="adminCheckHan()" style="background-color: #d83c3e;">⏰ Tổng Kết Deadline Trễ / Đến Hạn</button>
+                <button class="action-btn" onclick="adminDongBo()" style="background-color: #2d9d5b;">💵 Đồng Bộ Lương & Thầu Chính</button>
+                <button class="action-btn" onclick="adminDonDep()" style="background-color: #8e44ad;">🧹 Dọn Dẹp Các Chap "Done QC"</button>
+            </div>
+
+            <div class="sub-box" style="margin-top: 0;">
+                <label style="color: #faa61a;">🎁 Dời Hạn Đồng Loạt Toàn Bảng Làm Việc:</label>
+                <div class="row-2col" style="margin-bottom: 0;">
+                    <div class="form-group">
+                        <input type="number" id="admin_songay_doi" value="1" placeholder="Nhập số ngày muốn cộng thêm (VD: 1)...">
+                    </div>
+                    <button class="action-btn" onclick="adminDoiDLTong()" style="width: auto; padding: 10px 20px; margin-top: 0;">
+                        🚀 Dời Hạn Toàn Team
+                    </button>
+                </div>
+            </div>
+
+            <!-- KHÓA QUYỀN TOÀN BỘ THƯ MỤC TRUYỆN TRÊN DRIVE -->
+            <div class="sub-box">
+                <label style="color: #f04747; font-weight: bold;">🔒 Khóa Quyền Truy Cập Toàn Bộ Kho Truyện (Chống Tuồn Link):</label>
+                <div class="form-group" style="margin-top: 10px;">
+                    <label>Email ngoại lệ được GIỮ LẠI quyền truy cập Drive (cách nhau bằng dấu phẩy — acc tool tự động được giữ):</label>
+                    <input type="text" id="admin_whitelist_emails" placeholder="VD: emailboss@gmail.com (để trống nếu chỉ giữ acc tool)">
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+                    <input type="checkbox" id="admin_lock_deep" style="width: auto; margin: 0;">
+                    <label for="admin_lock_deep" style="margin: 0; cursor: pointer; font-weight: normal; color: #faa61a;">
+                        Quét khóa sâu cả các thư mục Chap & thư mục con (CLEAN/TYPE/QC/FIX) — sạch triệt để nếu trước đây từng share lẻ
+                    </label>
+                </div>
+                <button class="action-btn btn-red" onclick="adminKhoaToanBoDrive()">
+                    🔒 Khóa Quyền Toàn Bộ Folder Truyện Ngay
+                </button>
+                <div id="progress_lock" class="progress-wrapper">
+                    <div id="progress_bar_lock" class="progress-bar" style="background: #d83c3e;"></div>
+                    <div id="progress_text_lock" class="progress-text">Đang khóa...</div>
+                </div>
+            </div>
+
+            <!-- CÔNG CỤ SOI ẢNH TUỒN & TRA CỨU MÃ -->
+            <div class="sub-box">
+                <label style="color: #1abc9c; font-weight: bold;">🔎 Soi Ảnh Bị Tuồn & Tra Cứu Mã Truy Vết:</label>
+                <div class="row-2col" style="margin-top: 10px;">
+                    <div class="form-group">
+                        <label>Tra cứu nhanh mã nhìn thấy trên ảnh (VD: M14C, M05Q):</label>
+                        <input type="text" id="admin_wm_code" placeholder="Nhập mã (VD: M14C, M05Q)...">
+                    </div>
+                    <button class="action-btn" onclick="adminTraCuuMa()" style="width: auto; padding: 10px 18px; margin-top: 0; background-color: #16a085;">
+                        🎯 Tra Cứu Tên
+                    </button>
+                </div>
+                <div class="form-group" style="margin-top: 10px;">
+                    <label>Chọn ảnh nghi bị tuồn để tự động soi mã mờ:</label>
+                    <input type="file" id="admin_leak_file" accept="image/*" onchange="loadLeakPreview(event)" style="padding: 8px;">
+                </div>
+                <div id="leak_controls" style="display: none; margin-top: 10px;">
+                    <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+                        <button type="button" class="action-btn" onclick="applyLeakFilter('highpass')" style="margin-top: 0; background-color: #e67e22;">⚡ Tự Động Soi Mọi Nền</button>
+                        <button type="button" class="action-btn" onclick="applyLeakFilter('light')" style="margin-top: 0; background-color: #4f545c;">☀️ Soi Nền Trắng</button>
+                        <button type="button" class="action-btn" onclick="applyLeakFilter('dark')" style="margin-top: 0; background-color: #202225;">🌙 Soi Nền Đen</button>
+                    </div>
+                    <div style="max-height: 360px; overflow: auto; border: 1px solid #4f545c; background: #000; text-align: center;">
+                        <canvas id="leak_canvas" style="max-width: 100%;"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div id="status_admin" class="status"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- JAVASCRIPT ĐIỀU KHIỂN TOÀN BỘ 9 TAB                                       -->
     <!-- ========================================================================= -->
     <script>
+        const ADMIN_PASSCODE = '070309';
+        const QC_MANAGER_PASSCODE = '2525';
+        const QC_MANAGER_DISCORD_ID = '1258290926661406771';
+
+        let isAdminUnlocked = false;
+        let isQCManagerUnlocked = false;
+
         let pendingTasksCache = [];
         let xinNghiTasksCache = [];
         let doiHanTasksCache = [];
         let droppedTasksCache = [];
+        let dlTasksCache = [];
 
-        // Cầu nối IPC khớp chính xác 100% với file preload.js của bạn
+        let qcPendingTasksCache = [];
+        let qcUnassignedChaptersCache = [];
+        let qcMembersCache = [];
+        let activeQCDownloadTarget = null;
+
+        let leakSourceImg = null;
+
         async function callIPC(channel, payload) {
             try {
                 if (window.api) {
@@ -563,10 +841,20 @@
                         return await window.api.extendAllDeadlines(typeof payload === 'object' ? payload.songay : payload);
                     }
                     if (channel === 'reload-data' && typeof window.api.reloadData === 'function') return await window.api.reloadData();
-                    if (channel === 'chonAnhRaw' && typeof window.api.chonAnhRaw === 'function') return await window.api.chonAnhRaw();
-                    if (channel === 'dichthu' && typeof window.api.translateAI === 'function') return await window.api.translateAI(payload);
-                    if (channel === 'docraw' && typeof window.api.ocrRawAI === 'function') return await window.api.ocrRawAI(payload);
-                    if (channel === 'ai' && typeof window.api.askAI === 'function') return await window.api.askAI(payload.cauhoi);
+                    if (channel === 'download-chapter' && typeof window.api.downloadChapter === 'function') return await window.api.downloadChapter(payload);
+                    if (channel === 'download-chapter-qc' && typeof window.api.downloadChapterQC === 'function') return await window.api.downloadChapterQC(payload);
+                    if (channel === 'tra-cuu-ma-truy-vet' && typeof window.api.lookupWatermark === 'function') return await window.api.lookupWatermark(payload);
+                    if (channel === 'khoa-toan-bo-drive' && typeof window.api.lockAllDriveFolders === 'function') return await window.api.lockAllDriveFolders(payload);
+
+                    // API riêng cho Tab QC
+                    if (channel === 'get-qc-members' && typeof window.api.getQCMembers === 'function') return await window.api.getQCMembers();
+                    if (channel === 'get-unqc-chapters' && typeof window.api.getUnQCChapters === 'function') return await window.api.getUnQCChapters();
+                    if (channel === 'assign-qc-deadlines' && typeof window.api.assignQCDeadlines === 'function') return await window.api.assignQCDeadlines(payload);
+                    if (channel === 'get-qc-pending-tasks' && typeof window.api.getQCPendingTasks === 'function') return await window.api.getQCPendingTasks(payload);
+                    if (channel === 'summon-qc-manager' && typeof window.api.summonManagerForQC === 'function') return await window.api.summonManagerForQC(payload);
+                    if (channel === 'scan-qc-folder-options' && typeof window.api.scanQCFolderOptions === 'function') return await window.api.scanQCFolderOptions(payload);
+                    if (channel === 'download-qc-selected' && typeof window.api.downloadQCSelected === 'function') return await window.api.downloadQCSelected(payload);
+
                     if (typeof window.api.invoke === 'function') return await window.api.invoke(channel, payload);
                 }
                 return { success: false, message: '❌ Không tìm thấy kết nối IPC trong preload.js!' };
@@ -575,10 +863,9 @@
             }
         }
 
-        // Khởi tạo dữ liệu khi mở ứng dụng
         window.addEventListener('DOMContentLoaded', async () => {
-            // Tự động điền và đồng bộ ID Discord giữa các Tab
-            const idInputs = ['done_id', 'nv_id', 'xn_id', 'dl_id', 'dh_id', 'vi_id'];
+            // Đồng bộ ID Discord trên toàn bộ các Tab
+            const idInputs = ['done_id', 'nv_id', 'xn_id', 'dl_id', 'dh_id', 'vi_id', 'qc_id'];
             const savedId = localStorage.getItem('meowtime_discord_id') || '';
             idInputs.forEach(id => {
                 const el = document.getElementById(id);
@@ -596,13 +883,15 @@
                 }
             });
 
-            // Kết nối thanh tiến trình copy file Drive từ preload.js
+            // Tiến trình copy lên Drive (hiển thị đúng tab đang mở: Tab 1 hoặc Tab 8 QC)
             if (window.api && typeof window.api.onCopyProgress === 'function') {
                 window.api.onCopyProgress((data) => {
-                    const wrap = document.getElementById('progress_done');
-                    const bar = document.getElementById('progress_bar_done');
-                    const txt = document.getElementById('progress_text_done');
-                    if (wrap && bar && txt && data) {
+                    if (!data) return;
+                    const isQCTab = document.getElementById('tabQC').classList.contains('active');
+                    const wrap = document.getElementById(isQCTab ? 'progress_qc' : 'progress_done');
+                    const bar = document.getElementById(isQCTab ? 'progress_bar_qc' : 'progress_bar_done');
+                    const txt = document.getElementById(isQCTab ? 'progress_text_qc' : 'progress_text_done');
+                    if (wrap && bar && txt) {
                         wrap.style.display = 'block';
                         const pct = Math.round((data.current / data.total) * 100);
                         bar.style.width = pct + '%';
@@ -614,7 +903,50 @@
                 });
             }
 
-            // Nạp danh sách tên truyện vào datalist gợi ý
+            // Tiến trình tải hàng chống leak (Tab 5, Tab 1 Fix, hoặc Tab 8 QC)
+            if (window.api && typeof window.api.onDownloadProgress === 'function') {
+                window.api.onDownloadProgress((data) => {
+                    if (!data) return;
+                    let wrapId = 'progress_dl', barId = 'progress_bar_dl', txtId = 'progress_text_dl';
+                    if (data.source === 'qc') {
+                        wrapId = 'progress_qc'; barId = 'progress_bar_qc'; txtId = 'progress_text_qc';
+                    } else if (data.source === 'fix') {
+                        wrapId = 'progress_done'; barId = 'progress_bar_done'; txtId = 'progress_text_done';
+                    }
+                    const wrap = document.getElementById(wrapId);
+                    const bar = document.getElementById(barId);
+                    const txt = document.getElementById(txtId);
+                    if (wrap && bar && txt) {
+                        wrap.style.display = 'block';
+                        const pct = Math.round((data.current / data.total) * 100);
+                        bar.style.width = pct + '%';
+                        txt.innerText = `Đang tải: ${data.current}/${data.total} — ${data.fileName || ''}`;
+                        if (data.current >= data.total) {
+                            setTimeout(() => { wrap.style.display = 'none'; }, 2500);
+                        }
+                    }
+                });
+            }
+
+            // Tiến trình khóa kho Drive (Tab 9)
+            if (window.api && typeof window.api.onLockProgress === 'function') {
+                window.api.onLockProgress((data) => {
+                    const wrap = document.getElementById('progress_lock');
+                    const bar = document.getElementById('progress_bar_lock');
+                    const txt = document.getElementById('progress_text_lock');
+                    if (wrap && bar && txt && data) {
+                        wrap.style.display = 'block';
+                        const pct = Math.round((data.current / data.total) * 100);
+                        bar.style.width = pct + '%';
+                        txt.innerText = `Đang khóa (${data.current}/${data.total}): ${data.label || ''}`;
+                        if (data.current >= data.total) {
+                            setTimeout(() => { wrap.style.display = 'none'; }, 3000);
+                        }
+                    }
+                });
+            }
+
+            updateQCMgrDeadlinePreview();
             await napDanhSachTruyenGoiY();
         });
 
@@ -626,7 +958,6 @@
             }
         }
 
-        // Chuyển đổi Tab
         function openTab(tabId, btnEl) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
@@ -634,7 +965,6 @@
             if (btnEl) btnEl.classList.add('active');
         }
 
-        // Hàm chọn file ZIP dùng chung
         async function chonFileZipChung(targetInputId) {
             const filePath = await callIPC('select-file', {
                 filters: [{ name: 'Compressed Files', extensions: ['zip', 'rar'] }]
@@ -644,40 +974,40 @@
             }
         }
 
+        function tinhNgayThangVN(soNgayCongThem) {
+            const d = new Date(Date.now() + 7 * 3600 * 1000 + (Number(soNgayCongThem) || 0) * 86400000);
+            const dd = String(d.getUTCDate()).padStart(2, '0');
+            const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+            return `${dd}/${mm}`;
+        }
+
         // =====================================================================
-        // TAB 1: BÁO DONE & NỘP SẢN PHẨM TÍCH HỢP
+        // TAB 1: BÁO DONE & NỘP SẢN PHẨM (EDIT FULL / TYPE / CLEAN / TRANS / FIX)
         // =====================================================================
         function onChangeDoneRole() {
             const role = document.getElementById('done_role_select').value;
             const sectionScan = document.getElementById('section_scan_done');
-            const sectionQC = document.getElementById('section_qc_done');
+            const sectionFix = document.getElementById('section_fix_done');
             const boxNopSP = document.getElementById('box_nop_sp_done');
             const btnSubmitDone = document.getElementById('btn_submit_done');
             document.getElementById('status_done').innerText = '';
 
-            if (role === 'QC' || role === 'FIX') {
-                // Khi chọn QC hoặc Đã Fix: Hiện giao diện nộp như cũ
+            if (role === 'FIX') {
                 sectionScan.style.display = 'none';
-                sectionQC.style.display = 'block';
-                document.getElementById('group_qc_note').style.display = (role === 'QC') ? 'block' : 'none';
+                sectionFix.style.display = 'block';
             } else {
-                // Khi chọn Edit Full, Type, Clean, Trans: Hiện nút quét deadline trên bảng
-                sectionQC.style.display = 'none';
+                sectionFix.style.display = 'none';
                 sectionScan.style.display = 'block';
 
                 if (role === 'TRANS') {
-                    // Trans chỉ cần quét, chọn deadline và báo Done
                     boxNopSP.style.display = 'none';
                     btnSubmitDone.innerText = '🚀 Báo Done Các Deadline Đã Chọn';
                 } else {
-                    // Edit Full / Clean / Type bắt buộc nộp sản phẩm khi báo Done
                     boxNopSP.style.display = 'block';
                     btnSubmitDone.innerText = '🚀 Nộp Sản Phẩm & Báo Done Các Deadline Đã Chọn';
                 }
 
-                if (pendingTasksCache.length > 0) {
-                    renderFilteredDoneTasks();
-                }
+                if (pendingTasksCache.length > 0) renderFilteredDoneTasks();
             }
         }
 
@@ -727,20 +1057,18 @@
                 return;
             }
 
-            let html = '';
-            filtered.forEach((task) => {
+            listDiv.innerHTML = filtered.map((task) => {
                 const checkId = `done_task_${task.originalIndex}`;
                 const badgeColor = task.isOverdue ? '#f04747' : '#43b581';
                 const statusTag = task.isOverdue ? ' (Trễ hạn)' : '';
-                html += `<div class="job-item" style="border-left-color: ${badgeColor};">
+                return `<div class="job-item" style="border-left-color: ${badgeColor};">
                             <input type="checkbox" id="${checkId}" value="${task.originalIndex}" style="width: auto; margin-right: 10px;">
                             <label for="${checkId}" style="display: inline; cursor: pointer; margin-bottom: 0;">
                                 <b>[${task.role}]</b> ${task.truyenRaw} (Chap ${task.chap}) — Hạn: <span style="color:${badgeColor}">${task.dlStr || 'Chưa có'}${statusTag}</span>
                             </label>
                         </div>`;
-            });
+            }).join('');
 
-            listDiv.innerHTML = html;
             container.style.display = 'block';
             statusDiv.innerText = `✅ Tìm thấy ${filtered.length} deadline ở vị trí [${role}]. Hãy tick chọn để báo Done!`;
             statusDiv.style.color = '#43b581';
@@ -761,9 +1089,7 @@
             let selectedTasks = [];
             checkedBoxes.forEach(box => {
                 let idx = parseInt(box.value);
-                if (!isNaN(idx) && pendingTasksCache[idx]) {
-                    selectedTasks.push(pendingTasksCache[idx]);
-                }
+                if (!isNaN(idx) && pendingTasksCache[idx]) selectedTasks.push(pendingTasksCache[idx]);
             });
 
             if (selectedTasks.length === 0) {
@@ -787,8 +1113,7 @@
             statusDiv.style.color = '#faa61a';
 
             const response = await callIPC('done', {
-                discordId: discordId,
-                role: role,
+                discordId, role,
                 taskIds: selectedTasks.map(t => t.id),
                 link: linkInput,
                 filePath: zipFilePath
@@ -804,14 +1129,32 @@
             }
         }
 
-        async function submitQCFromTab1() {
+        async function taiHangFixFromTab1() {
             const discordId = document.getElementById('done_id').value.trim();
-            const role = document.getElementById('done_role_select').value;
-            const truyen = document.getElementById('qc_truyen').value.trim();
-            const chap = document.getElementById('qc_chap').value.trim();
-            const note = document.getElementById('qc_note').value.trim();
-            const link = document.getElementById('qc_link').value.trim();
-            const filePath = document.getElementById('qc_zip_path').value.trim();
+            const truyen = document.getElementById('fix_truyen').value.trim();
+            const chap = document.getElementById('fix_chap').value.trim();
+            const statusDiv = document.getElementById('status_done');
+
+            if (!discordId || !truyen || !chap) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập đầy đủ ID Discord, Tên Truyện và Số Chap để tải file Fix!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            statusDiv.innerText = `⏳ Đang tải file QC / thành phẩm [${truyen} - Chap ${chap}] về sửa...`;
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('download-chapter-qc', { discordId, role: 'FIX', truyen, chap, mode: 'FIX' });
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
+        }
+
+        async function submitFixFromTab1() {
+            const discordId = document.getElementById('done_id').value.trim();
+            const truyen = document.getElementById('fix_truyen').value.trim();
+            const chap = document.getElementById('fix_chap').value.trim();
+            const link = document.getElementById('fix_link').value.trim();
+            const filePath = document.getElementById('fix_zip_path').value.trim();
             const statusDiv = document.getElementById('status_done');
 
             if (!discordId || !truyen || !chap) {
@@ -825,20 +1168,16 @@
                 return;
             }
 
-            statusDiv.innerText = '⏳ Đang tải sản phẩm lên Drive và cập nhật bảng...';
+            statusDiv.innerText = '⏳ Đang tải sản phẩm đã Fix lên Drive...';
             statusDiv.style.color = '#faa61a';
 
-            const response = await callIPC('nopsanpham', {
-                discordId, truyen, chap, role, note, link, filePath
-            });
-
+            const response = await callIPC('nopsanpham', { discordId, truyen, chap, role: 'FIX', note: '', link, filePath });
             statusDiv.innerText = response.message;
             statusDiv.style.color = response.success ? '#43b581' : '#f04747';
             if (response.success) {
-                document.getElementById('qc_chap').value = '';
-                document.getElementById('qc_note').value = '';
-                document.getElementById('qc_link').value = '';
-                document.getElementById('qc_zip_path').value = '';
+                document.getElementById('fix_chap').value = '';
+                document.getElementById('fix_link').value = '';
+                document.getElementById('fix_zip_path').value = '';
             }
         }
 
@@ -991,7 +1330,7 @@
                 </div>
             `).join('');
             container.style.display = 'block';
-            statusDiv.innerText = `✅ Tìm thấy ${xinNghiTasksCache.length} chap đang ôm. Tick các chap muốn nhượng lại (hoặc bỏ trống nếu vẫn tự làm kịp).`;
+            statusDiv.innerText = `✅ Tìm thấy ${xinNghiTasksCache.length} chap đang ôm. Tick các chap muốn nhượng lại (hoặc bỏ trống nếu tự làm kịp).`;
             statusDiv.style.color = '#43b581';
         }
 
@@ -1027,11 +1366,14 @@
         }
 
         // =====================================================================
-        // TAB 5: XEM DEADLINE CÁ NHÂN
+        // TAB 5: XEM DEADLINE & TẢI RAW / CLEAN (TRANS / CLEAN / TYPE)
         // =====================================================================
         async function checkMyDeadline() {
             const discordId = document.getElementById('dl_id').value.trim();
             const statusDiv = document.getElementById('status_dl');
+            const listDiv = document.getElementById('danhSachDeadline_dl');
+            listDiv.innerHTML = '';
+
             if (!discordId) {
                 statusDiv.innerText = '⚠️ Vui lòng nhập ID Discord!';
                 statusDiv.style.color = '#f04747';
@@ -1048,19 +1390,49 @@
                 return;
             }
 
-            const tasks = res.tasks || [];
-            if (tasks.length === 0) {
-                statusDiv.innerText = `🎉 Tuyệt vời! **${res.bietDanh}** hiện đã sạch bóng deadline!`;
+            dlTasksCache = res.tasks || [];
+            if (dlTasksCache.length === 0) {
+                statusDiv.innerText = `🎉 Tuyệt vời! ${res.bietDanh} hiện đã sạch bóng deadline!`;
                 statusDiv.style.color = '#43b581';
                 return;
             }
 
-            const lines = tasks.map(t => {
-                const icon = t.isOverdue ? '🚨 [TRỄ HẠN]' : '⏳ [Đang chạy]';
-                return `${icon} [${t.role}] ${t.truyenRaw} - Chap ${t.chap} (Hạn: ${t.dlStr || 'Chưa có'})`;
+            listDiv.innerHTML = dlTasksCache.map((t, idx) => {
+                const color = t.isOverdue ? '#f04747' : '#43b581';
+                const btnText = (t.role === 'TYPE') ? '⬇️ Tải RAW + CLEAN' : '⬇️ Tải RAW';
+                const btnColor = (t.role === 'TYPE') ? '#16a085' : '#5865F2';
+                return `<div class="job-item" style="border-left-color: ${color}; justify-content: space-between; gap: 10px;">
+                    <div>
+                        <b>[${t.role}]</b> ${t.truyenRaw} (Chap ${t.chap}) — Hạn: <span style="color:${color}">${t.dlStr || 'Chưa có'}${t.isOverdue ? ' (Trễ)' : ''}</span>
+                    </div>
+                    <button type="button" class="action-btn" onclick="taiTaiLieuChap(${idx})" style="width: auto; margin-top: 0; padding: 7px 14px; background-color: ${btnColor}; font-size: 12.5px; white-space: nowrap;">
+                        ${btnText}
+                    </button>
+                </div>`;
+            }).join('');
+
+            statusDiv.innerText = `📋 Tìm thấy ${dlTasksCache.length} deadline của ${res.bietDanh}. Bấm nút tải ở từng chap để lấy tài liệu về máy.`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        async function taiTaiLieuChap(taskIdx) {
+            const discordId = document.getElementById('dl_id').value.trim();
+            const task = dlTasksCache[taskIdx];
+            const statusDiv = document.getElementById('status_dl');
+            if (!task || !discordId) return;
+
+            statusDiv.innerText = `⏳ Đang tải tài liệu [${task.truyenRaw} - Chap ${task.chap}] từ Drive về máy (vui lòng đợi)...`;
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('download-chapter', {
+                discordId,
+                truyenRaw: task.truyenRaw,
+                chap: task.chap,
+                role: task.role
             });
-            statusDiv.innerText = `📋 DANH SÁCH DEADLINE CỦA ${res.bietDanh.toUpperCase()} (${tasks.length} job):\n\n` + lines.join('\n');
-            statusDiv.style.color = '#ffffff';
+
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
         }
 
         // =====================================================================
@@ -1164,21 +1536,457 @@
         }
 
         // =====================================================================
-        // TAB 8: QUẢN TRỊ VIÊN (ADMIN - MẬT KHẨU 070309)
+        // TAB 8: KHU VỰC RIÊNG CHO QC (NHÂN SỰ QC & QUẢN LÝ QC)
         // =====================================================================
-        function checkAdminPass() {
-            const pass = document.getElementById('admin_pass').value.trim();
-            const statusDiv = document.getElementById('status_admin');
-            if (pass !== '070309') {
-                statusDiv.innerText = '❌ Mật khẩu Quản Trị Viên không chính xác!';
+        function switchQCRoleView(mode) {
+            const isMgr = (mode === 'MANAGER');
+            document.getElementById('qc_member_panel').style.display = isMgr ? 'none' : 'block';
+            document.getElementById('qc_manager_panel').style.display = isMgr ? 'block' : 'none';
+            document.getElementById('btn_qc_role_member').classList.toggle('active', !isMgr);
+            document.getElementById('btn_qc_role_manager').classList.toggle('active', isMgr);
+            document.getElementById('status_qc').innerText = '';
+        }
+
+        // --- 8A. CHỨC NĂNG DÀNH CHO NHÂN SỰ QC ---
+        async function loadQCPendingTasks() {
+            const discordId = document.getElementById('qc_id').value.trim();
+            const statusDiv = document.getElementById('status_qc');
+            const listDiv = document.getElementById('qc_pending_list');
+            closeQCSelectiveBox();
+            listDiv.innerHTML = '';
+
+            if (!discordId) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập ID Discord của bạn!';
                 statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            statusDiv.innerText = '⏳ Đang quét các deadline QC đang ôm trên Bảng Phụ...';
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('get-qc-pending-tasks', discordId);
+            if (!res || !res.success) {
+                statusDiv.innerText = (res && res.message) ? res.message : '❌ Lỗi quét deadline QC trên Bảng Phụ!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            qcPendingTasksCache = res.tasks || [];
+            if (qcPendingTasksCache.length === 0) {
+                statusDiv.innerText = `🎉 Tuyệt vời! ${res.bietDanh || 'Bạn'} hiện không có deadline QC nào chưa làm trên Bảng Phụ!`;
+                statusDiv.style.color = '#43b581';
+                return;
+            }
+
+            listDiv.innerHTML = qcPendingTasksCache.map((t, idx) => {
+                const color = t.isOverdue ? '#f04747' : '#43b581';
+                const sheetBadge = t.sheetTab ? `[${t.sheetTab}] ` : '';
+                return `<div class="job-item" style="border-left-color: ${color}; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                    <div>
+                        <b>${sheetBadge}${t.truyenRaw}</b> (Chap ${t.chap}) — Hạn QC: <span style="color:${color}">${t.dlStr || 'Chưa có'}${t.isOverdue ? ' (Trễ)' : ''}</span>
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <button type="button" class="action-btn btn-teal" onclick="openQCSelectiveDownload(${idx})" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12.5px;">
+                            📂 Tải SP
+                        </button>
+                        <button type="button" class="action-btn" onclick="fillQCSubmitForm(${idx})" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12.5px; background-color: #5865F2;">
+                            📤 Nộp SP
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+
+            statusDiv.innerText = `✅ Tìm thấy ${qcPendingTasksCache.length} deadline QC trên Bảng Phụ.`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        function fillQCSubmitForm(idx) {
+            const task = qcPendingTasksCache[idx];
+            if (!task) return;
+            document.getElementById('qc_submit_truyen').value = task.truyenRaw;
+            document.getElementById('qc_submit_chap').value = task.chap;
+            document.getElementById('qc_submit_note').focus();
+            const statusDiv = document.getElementById('status_qc');
+            statusDiv.innerText = `📌 Đã chọn [${task.truyenRaw} - Chap ${task.chap}] để nộp sản phẩm QC bên dưới.`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        function closeQCSelectiveBox() {
+            document.getElementById('qc_selective_download_box').style.display = 'none';
+            document.getElementById('qc_dl_options_container').innerHTML = '';
+            activeQCDownloadTarget = null;
+        }
+
+        // Quét thư mục trên Drive để chỉ hiển thị đúng tùy chọn tải (RAW / CLEAN / TYPE hoặc EDIT)
+        async function openQCSelectiveDownload(idx) {
+            const discordId = document.getElementById('qc_id').value.trim();
+            const task = qcPendingTasksCache[idx];
+            const statusDiv = document.getElementById('status_qc');
+            if (!discordId || !task) return;
+
+            closeQCSelectiveBox();
+            statusDiv.innerText = `⏳ Đang kiểm tra các thư mục có sẵn trong [${task.truyenRaw} - Chap ${task.chap}]...`;
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('scan-qc-folder-options', {
+                discordId,
+                truyen: task.truyenRaw,
+                chap: task.chap
+            });
+
+            if (!res || !res.success) {
+                statusDiv.innerText = (res && res.message) ? res.message : '❌ Không thể quét thư mục chap trên Drive!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            const opts = res.options || {};
+            const hasRaw = Boolean(opts.hasRaw);
+            const hasClean = Boolean(opts.hasClean);
+            const hasType = Boolean(opts.hasType);
+            const hasEdit = Boolean(opts.hasEdit);
+
+            // Tạo danh sách lựa chọn theo đúng quy tắc:
+            // - Nếu folder có TYPE (không có EDIT) -> chỉ hiện TYPE, ẩn EDIT
+            // - Nếu folder có EDIT (không có TYPE) -> chỉ hiện EDIT, ẩn TYPE
+            const chips = [];
+            if (hasRaw) {
+                chips.push({ key: 'RAW', label: '📄 Bản RAW' });
+            }
+            if (hasClean) {
+                chips.push({ key: 'CLEAN', label: '🧹 Bản Clean' });
+            }
+            if (hasType && !hasEdit) {
+                chips.push({ key: 'TYPE', label: '🔤 Bản Type' });
+            } else if (hasEdit && !hasType) {
+                chips.push({ key: 'EDIT', label: '🎨 Bản Edit' });
+            } else if (hasType && hasEdit) {
+                chips.push({ key: 'TYPE', label: '🔤 Bản Type' });
+                chips.push({ key: 'EDIT', label: '🎨 Bản Edit' });
+            }
+
+            if (chips.length === 0) {
+                statusDiv.innerText = `⚠️ Thư mục [${task.truyenRaw} - Chap ${task.chap}] hiện chưa có file RAW, Clean, Type hay Edit nào để tải!`;
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            activeQCDownloadTarget = { truyen: task.truyenRaw, chap: task.chap };
+            document.getElementById('qc_dl_target_title').innerText = `📥 Chọn mục cần tải — ${task.truyenRaw} (Chap ${task.chap})`;
+            document.getElementById('qc_dl_options_container').innerHTML = chips.map(c => `
+                <label class="dl-option-chip">
+                    <input type="checkbox" name="qc_dl_choice" value="${c.key}">
+                    <span>${c.label}</span>
+                </label>
+            `).join('');
+
+            document.getElementById('qc_selective_download_box').style.display = 'block';
+            statusDiv.innerText = `✅ Đã quét xong thư mục [${task.truyenRaw} - Chap ${task.chap}]. Hãy tick chọn phần muốn tải!`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        async function submitQCSelectiveDownload() {
+            const discordId = document.getElementById('qc_id').value.trim();
+            const statusDiv = document.getElementById('status_qc');
+
+            if (!discordId || !activeQCDownloadTarget) {
+                statusDiv.innerText = '⚠️ Chưa chọn chap cần tải!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            const checked = document.querySelectorAll('#qc_dl_options_container input[name="qc_dl_choice"]:checked');
+            const selectedTargets = [];
+            checked.forEach(c => selectedTargets.push(c.value));
+
+            if (selectedTargets.length === 0) {
+                statusDiv.innerText = '⚠️ Vui lòng tick chọn ít nhất 1 mục (RAW / Clean / Type / Edit) muốn tải về!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            statusDiv.innerText = `⏳ Đang tải [${selectedTargets.join(' + ')}] của ${activeQCDownloadTarget.truyen} - Chap ${activeQCDownloadTarget.chap} (đóng mã truy vết chống leak)...`;
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('download-qc-selected', {
+                discordId,
+                truyen: activeQCDownloadTarget.truyen,
+                chap: activeQCDownloadTarget.chap,
+                selectedTargets
+            });
+
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
+        }
+
+        // Triệu hồi Quản lý giao deadline cho QC (tag ID 1258290926661406771)
+        async function summonManagerForQC() {
+            const discordId = document.getElementById('qc_id').value.trim();
+            const quantity = parseInt(document.getElementById('qc_summon_qty').value, 10) || 0;
+            const statusDiv = document.getElementById('status_qc');
+
+            if (!discordId) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập ID Discord của bạn trước khi triệu hồi Quản lý!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+            if (quantity <= 0) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập số lượng deadline muốn nhận (ít nhất là 1)!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            statusDiv.innerText = '📣 Đang gửi tin triệu hồi Quản lý lên nhóm Discord...';
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('summon-qc-manager', {
+                discordId,
+                quantity,
+                managerId: QC_MANAGER_DISCORD_ID
+            });
+
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
+        }
+
+        // Nộp sản phẩm đã QC ngay tại Tab QC
+        async function submitQCProduct() {
+            const discordId = document.getElementById('qc_id').value.trim();
+            const truyen = document.getElementById('qc_submit_truyen').value.trim();
+            const chap = document.getElementById('qc_submit_chap').value.trim();
+            const note = document.getElementById('qc_submit_note').value.trim();
+            const link = document.getElementById('qc_submit_link').value.trim();
+            const filePath = document.getElementById('qc_submit_zip').value.trim();
+            const statusDiv = document.getElementById('status_qc');
+
+            if (!discordId || !truyen || !chap) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập đầy đủ ID Discord, Tên Truyện và Số Chap!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+            if (!link && !filePath) {
+                statusDiv.innerText = '⚠️ Vui lòng dán Link Drive hoặc chọn File ZIP sản phẩm đã QC!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            statusDiv.innerText = '⏳ Đang tải sản phẩm QC lên Drive, gắn link Bảng Phụ và tick cột S...';
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('nopsanpham', {
+                discordId, truyen, chap, role: 'QC', note, link, filePath
+            });
+
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
+            if (res.success) {
+                document.getElementById('qc_submit_chap').value = '';
+                document.getElementById('qc_submit_note').value = '';
+                document.getElementById('qc_submit_link').value = '';
+                document.getElementById('qc_submit_zip').value = '';
+                await loadQCPendingTasks();
+            }
+        }
+
+        // --- 8B. CHỨC NĂNG DÀNH CHO QUẢN LÝ QC (MÃ KHÓA 2525) ---
+        async function unlockQCManager() {
+            const pass = document.getElementById('qc_mgr_pass').value.trim();
+            const statusDiv = document.getElementById('status_qc');
+
+            if (pass !== QC_MANAGER_PASSCODE) {
+                statusDiv.innerText = '❌ Sai mã khóa Quản Lý QC!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            isQCManagerUnlocked = true;
+            document.getElementById('qc_mgr_pass').value = '';
+            document.getElementById('qc_manager_lock_screen').style.display = 'none';
+            document.getElementById('qc_manager_unlocked').style.display = 'block';
+            statusDiv.innerText = '🔓 Đã mở khóa Quản Lý QC. Đang tải danh sách thành viên...';
+            statusDiv.style.color = '#faa61a';
+
+            updateQCMgrDeadlinePreview();
+            await loadQCMembersDropdown();
+        }
+
+        function lockQCManager() {
+            isQCManagerUnlocked = false;
+            document.getElementById('qc_manager_unlocked').style.display = 'none';
+            document.getElementById('qc_manager_lock_screen').style.display = 'block';
+            document.getElementById('qc_mgr_chapters_box').style.display = 'none';
+            document.getElementById('status_qc').innerText = '🔒 Đã khóa khu vực Quản Lý QC.';
+            document.getElementById('status_qc').style.color = '#b9bbbe';
+        }
+
+        function updateQCMgrDeadlinePreview() {
+            const days = Math.max(1, parseInt(document.getElementById('qc_mgr_days').value, 10) || 1);
+            const previewEl = document.getElementById('qc_mgr_dl_preview');
+            if (previewEl) previewEl.innerText = tinhNgayThangVN(days);
+        }
+
+        async function loadQCMembersDropdown() {
+            const sel = document.getElementById('qc_mgr_member_select');
+            const statusDiv = document.getElementById('status_qc');
+            const res = await callIPC('get-qc-members');
+
+            if (!res || !res.success || !Array.isArray(res.members) || res.members.length === 0) {
+                sel.innerHTML = '<option value="">-- Không tải được danh sách thành viên --</option>';
+                statusDiv.innerText = (res && res.message) ? res.message : '⚠️ Chưa có danh sách thành viên QC.';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            qcMembersCache = res.members;
+            sel.innerHTML = '<option value="">-- Chọn thành viên QC để giao việc --</option>' +
+                qcMembersCache.map((m, idx) =>
+                    `<option value="${idx}">${m.bietDanh}${m.role ? ' (' + m.role + ')' : ''}</option>`
+                ).join('');
+
+            statusDiv.innerText = `✅ Đã nạp ${qcMembersCache.length} thành viên. Bấm quét chap chưa QC để giao việc.`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        async function loadUnQCChapters() {
+            if (!isQCManagerUnlocked) return;
+            const statusDiv = document.getElementById('status_qc');
+            const box = document.getElementById('qc_mgr_chapters_box');
+
+            statusDiv.innerText = '⏳ Đang quét các chap chưa QC trên Bảng Làm Việc...';
+            statusDiv.style.color = '#faa61a';
+            box.style.display = 'none';
+
+            const res = await callIPC('get-unqc-chapters');
+            if (!res || !res.success) {
+                statusDiv.innerText = (res && res.message) ? res.message : '❌ Lỗi quét danh sách chap chưa QC!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            qcUnassignedChaptersCache = res.chapters || [];
+            if (qcUnassignedChaptersCache.length === 0) {
+                statusDiv.innerText = '🎉 Không có chap nào đang chờ QC trên Bảng Làm Việc!';
+                statusDiv.style.color = '#43b581';
+                return;
+            }
+
+            renderUnQCChaptersList();
+            box.style.display = 'block';
+            statusDiv.innerText = `✅ Tìm thấy ${qcUnassignedChaptersCache.length} chap chưa QC. Tick chọn và bấm Giao Deadline QC!`;
+            statusDiv.style.color = '#43b581';
+        }
+
+        function renderUnQCChaptersList() {
+            const keyword = (document.getElementById('qc_mgr_search').value || '').trim().toLowerCase();
+            const listDiv = document.getElementById('qc_mgr_chapters_list');
+
+            const rows = qcUnassignedChaptersCache
+                .map((c, idx) => ({ ...c, idx }))
+                .filter(c => !keyword || `${c.truyenRaw} ${c.chap}`.toLowerCase().includes(keyword));
+
+            if (rows.length === 0) {
+                listDiv.innerHTML = '<div style="color:#b9bbbe; padding:8px;">Không tìm thấy chap khớp từ khóa.</div>';
+                return;
+            }
+
+            listDiv.innerHTML = rows.map(c => {
+                const statusInfo = c.status ? ` — <span style="color:#faa61a">${c.status}</span>` : '';
+                return `<div class="job-item" style="border-left-color: #16a085;">
+                    <input type="checkbox" id="unqc_chap_${c.idx}" value="${c.idx}" style="width:auto; margin-right:10px;">
+                    <label for="unqc_chap_${c.idx}" style="display:inline; cursor:pointer; margin-bottom:0;">
+                        <b>${c.truyenRaw}</b> — Chap <b>${c.chap}</b>${statusInfo}
+                    </label>
+                </div>`;
+            }).join('');
+        }
+
+        async function submitAssignQCDeadlines() {
+            if (!isQCManagerUnlocked) return;
+            const statusDiv = document.getElementById('status_qc');
+            const memIdx = document.getElementById('qc_mgr_member_select').value;
+            const days = parseInt(document.getElementById('qc_mgr_days').value, 10) || 0;
+
+            if (memIdx === '' || !qcMembersCache[parseInt(memIdx, 10)]) {
+                statusDiv.innerText = '⚠️ Vui lòng chọn thành viên QC muốn giao việc!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+            if (days <= 0) {
+                statusDiv.innerText = '⚠️ Vui lòng nhập số ngày hạn hợp lệ (từ 1 ngày trở lên)!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            const checked = document.querySelectorAll('#qc_mgr_chapters_list input[type="checkbox"]:checked');
+            const selectedChapters = [];
+            checked.forEach(b => {
+                const item = qcUnassignedChaptersCache[parseInt(b.value, 10)];
+                if (item) selectedChapters.push(item);
+            });
+
+            if (selectedChapters.length === 0) {
+                statusDiv.innerText = '⚠️ Vui lòng tick chọn ít nhất 1 chap để giao cho QC!';
+                statusDiv.style.color = '#f04747';
+                return;
+            }
+
+            const member = qcMembersCache[parseInt(memIdx, 10)];
+            const deadlineStr = tinhNgayThangVN(days); // Định dạng chuẩn ngày/tháng (dd/mm)
+
+            statusDiv.innerText = `⏳ Đang giao ${selectedChapters.length} chap cho ${member.bietDanh} (Hạn: ${deadlineStr}) lên Bảng Phụ & báo Discord...`;
+            statusDiv.style.color = '#faa61a';
+
+            const res = await callIPC('assign-qc-deadlines', {
+                passcode: QC_MANAGER_PASSCODE,
+                memberDiscordId: member.discordId,
+                memberName: member.bietDanh,
+                days,
+                deadlineStr,
+                chapters: selectedChapters
+            });
+
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
+            if (res.success) await loadUnQCChapters();
+        }
+
+        // =====================================================================
+        // TAB 9: QUẢN TRỊ VIÊN (ẨN TOÀN BỘ NỘI DUNG KHI CHƯA MỞ KHÓA)
+        // =====================================================================
+        function unlockAdminPanel() {
+            const pass = document.getElementById('admin_pass').value.trim();
+            const errDiv = document.getElementById('status_admin_lock');
+
+            if (pass !== ADMIN_PASSCODE) {
+                errDiv.innerText = '❌ Mật khẩu Quản Trị Viên không chính xác!';
+                return;
+            }
+
+            isAdminUnlocked = true;
+            errDiv.innerText = '';
+            document.getElementById('admin_pass').value = '';
+            document.getElementById('admin_lock_screen').style.display = 'none';
+            document.getElementById('admin_unlocked_content').style.display = 'block';
+        }
+
+        function lockAdminPanel() {
+            isAdminUnlocked = false;
+            document.getElementById('admin_unlocked_content').style.display = 'none';
+            document.getElementById('admin_lock_screen').style.display = 'block';
+            document.getElementById('status_admin').innerText = '';
+            document.getElementById('status_admin_lock').innerText = '';
+        }
+
+        function checkAdminUnlocked() {
+            if (!isAdminUnlocked) {
+                lockAdminPanel();
                 return false;
             }
             return true;
         }
 
         async function adminReloadData() {
-            if (!checkAdminPass()) return;
+            if (!checkAdminUnlocked()) return;
             const statusDiv = document.getElementById('status_admin');
             statusDiv.innerText = '⏳ Đang làm mới toàn bộ dữ liệu từ Google Sheets...';
             statusDiv.style.color = '#faa61a';
@@ -1190,7 +1998,7 @@
         }
 
         async function adminCheckHan() {
-            if (!checkAdminPass()) return;
+            if (!checkAdminUnlocked()) return;
             const statusDiv = document.getElementById('status_admin');
             statusDiv.innerText = '⏳ Đang quét toàn bộ deadline trễ và đến hạn hôm nay...';
             statusDiv.style.color = '#faa61a';
@@ -1201,7 +2009,7 @@
         }
 
         async function adminDongBo() {
-            if (!checkAdminPass()) return;
+            if (!checkAdminUnlocked()) return;
             const statusDiv = document.getElementById('status_admin');
             statusDiv.innerText = '⏳ Đang tự động điền bù Lương và Thầu chính trên Bảng Làm Việc...';
             statusDiv.style.color = '#faa61a';
@@ -1212,7 +2020,7 @@
         }
 
         async function adminDonDep() {
-            if (!checkAdminPass()) return;
+            if (!checkAdminUnlocked()) return;
             const statusDiv = document.getElementById('status_admin');
             statusDiv.innerText = '🧹 Đang dọn dẹp các chap mang trạng thái "Done QC"...';
             statusDiv.style.color = '#faa61a';
@@ -1223,7 +2031,7 @@
         }
 
         async function adminDoiDLTong() {
-            if (!checkAdminPass()) return;
+            if (!checkAdminUnlocked()) return;
             const songay = parseInt(document.getElementById('admin_songay_doi').value) || 0;
             const statusDiv = document.getElementById('status_admin');
             statusDiv.innerText = `⏳ Đang dời đồng loạt toàn bộ deadline đang chạy thêm ${songay} ngày...`;
@@ -1234,52 +2042,108 @@
             statusDiv.style.color = res.success ? '#43b581' : '#f04747';
         }
 
-        // =====================================================================
-        // TAB 9: AI DỊCH THUẬT & ĐỌC ẢNH RAW
-        // =====================================================================
-        async function submitDichThu() {
-            const doanvan = document.getElementById('ai_doanvan').value.trim();
-            const ghichu = document.getElementById('ai_ghichu').value.trim();
-            const statusDiv = document.getElementById('status_ai');
+        async function adminKhoaToanBoDrive() {
+            if (!checkAdminUnlocked()) return;
+            const extraEmails = document.getElementById('admin_whitelist_emails').value.trim();
+            const deepScan = document.getElementById('admin_lock_deep').checked;
+            const statusDiv = document.getElementById('status_admin');
 
-            if (!doanvan) {
-                statusDiv.innerText = '⚠️ Vui lòng nhập văn bản RAW cần dịch!';
-                statusDiv.style.color = '#f04747';
-                return;
-            }
+            const xacNhan = confirm(
+                '⚠️ XÁC NHẬN KHÓA QUYỀN TOÀN BỘ KHO DRIVE?\n\n' +
+                '- Toàn bộ link công khai (Bất kỳ ai có liên kết) sẽ bị TẮT.\n' +
+                '- Toàn bộ Gmail thành viên không nằm trong danh sách ngoại lệ sẽ bị GỠ QUYỀN.\n' +
+                '- Các tài khoản upload của Tool vẫn được giữ nguyên quyền để tải/nộp qua App.\n\n' +
+                'Bạn chắc chắn muốn tiếp tục chứ?'
+            );
+            if (!xacNhan) return;
 
-            statusDiv.innerText = '🤖 Gemini AI đang dịch đoạn văn...';
+            statusDiv.innerText = deepScan
+                ? '🔒 Đang quét và khóa sâu toàn bộ thư mục truyện + chap (có thể mất vài phút, vui lòng không tắt app)...'
+                : '🔒 Đang quét và khóa quyền thư mục gốc của toàn bộ bộ truyện...';
             statusDiv.style.color = '#faa61a';
 
-            const res = await callIPC('dichthu', { doanvan, ghichu });
+            const res = await callIPC('khoa-toan-bo-drive', { extraEmails, deepScan });
             statusDiv.innerText = res.message;
-            statusDiv.style.color = res.success ? '#ffffff' : '#f04747';
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
         }
 
-        async function chonAnhRawAI() {
-            const filePath = await callIPC('chonAnhRaw');
-            if (filePath && typeof filePath === 'string') {
-                document.getElementById('ai_raw_path').value = filePath;
-            }
+        async function adminTraCuuMa() {
+            if (!checkAdminUnlocked()) return;
+            const code = document.getElementById('admin_wm_code').value.trim();
+            const statusDiv = document.getElementById('status_admin');
+            const res = await callIPC('tra-cuu-ma-truy-vet', code);
+            statusDiv.innerText = res.message;
+            statusDiv.style.color = res.success ? '#43b581' : '#f04747';
         }
 
-        async function submitDocRaw() {
-            const filePath = document.getElementById('ai_raw_path').value.trim();
-            const note = document.getElementById('ai_raw_note').value.trim();
-            const statusDiv = document.getElementById('status_ai');
+        function loadLeakPreview(evt) {
+            if (!checkAdminUnlocked()) return;
+            const file = evt.target.files && evt.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    leakSourceImg = img;
+                    document.getElementById('leak_controls').style.display = 'block';
+                    applyLeakFilter('highpass');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
 
-            if (!filePath) {
-                statusDiv.innerText = '⚠️ Vui lòng chọn file ảnh RAW trước!';
-                statusDiv.style.color = '#f04747';
-                return;
+        function applyLeakFilter(mode) {
+            if (!leakSourceImg) return;
+            const canvas = document.getElementById('leak_canvas');
+            const maxW = 1400;
+            const scale = leakSourceImg.width > maxW ? (maxW / leakSourceImg.width) : 1;
+            const w = Math.round(leakSourceImg.width * scale);
+            const h = Math.round(leakSourceImg.height * scale);
+            canvas.width = w;
+            canvas.height = h;
+
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(leakSourceImg, 0, 0, w, h);
+            const imgData = ctx.getImageData(0, 0, w, h);
+            const d = imgData.data;
+
+            if (mode === 'light') {
+                for (let i = 0; i < d.length; i += 4) {
+                    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const v = g < 230 ? 0 : Math.min(255, Math.max(0, Math.round(((g - 230) / 25) * 255)));
+                    d[i] = d[i + 1] = d[i + 2] = v;
+                }
+            } else if (mode === 'dark') {
+                for (let i = 0; i < d.length; i += 4) {
+                    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const v = g > 25 ? 255 : Math.min(255, Math.max(0, Math.round((g / 25) * 255)));
+                    d[i] = d[i + 1] = d[i + 2] = v;
+                }
+            } else {
+                const radius = 8;
+                const rowGray = new Float32Array(w);
+                const prefix = new Float32Array(w + 1);
+                for (let y = 0; y < h; y++) {
+                    const rowOffset = y * w * 4;
+                    prefix[0] = 0;
+                    for (let x = 0; x < w; x++) {
+                        const idx = rowOffset + x * 4;
+                        const g = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+                        rowGray[x] = g;
+                        prefix[x + 1] = prefix[x] + g;
+                    }
+                    for (let x = 0; x < w; x++) {
+                        const x0 = Math.max(0, x - radius);
+                        const x1 = Math.min(w, x + radius + 1);
+                        const avg = (prefix[x1] - prefix[x0]) / (x1 - x0);
+                        const boosted = Math.min(255, Math.max(0, Math.round(128 + (rowGray[x] - avg) * 28)));
+                        const idx = rowOffset + x * 4;
+                        d[idx] = d[idx + 1] = d[idx + 2] = boosted;
+                    }
+                }
             }
-
-            statusDiv.innerText = '🔍 AI đang quét chữ trong ảnh RAW và dịch sang tiếng Việt...';
-            statusDiv.style.color = '#faa61a';
-
-            const res = await callIPC('docraw', { filePath, note });
-            statusDiv.innerText = res.message;
-            statusDiv.style.color = res.success ? '#ffffff' : '#f04747';
+            ctx.putImageData(imgData, 0, 0);
         }
     </script>
 </body>
