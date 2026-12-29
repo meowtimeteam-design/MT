@@ -1,6 +1,6 @@
 {
   "name": "meowtime-tool",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "Tool quản lý tiến độ cho Meowtime Team",
   "main": "main.js",
   "scripts": {
