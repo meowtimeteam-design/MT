@@ -35,7 +35,7 @@
     },
     "publish": {
       "provider": "github",
-      "releaseType": "release"
+      "releaseType": "draft"
     },
     "mac": {
       "target": "dmg",
