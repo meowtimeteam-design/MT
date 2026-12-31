@@ -4,6 +4,12 @@ contextBridge.exposeInMainWorld('api', {
     // Cầu nối dự phòng vạn năng
     invoke: (channel, data) => ipcRenderer.invoke(channel, data),
 
+    // Xác thực đăng nhập OTP qua tin nhắn riêng (DM) Discord
+    getAuthSession: () => ipcRenderer.invoke('auth-get-session'),
+    requestAuthOTP: (discordId) => ipcRenderer.invoke('auth-request-otp', discordId),
+    verifyAuthOTP: (data) => ipcRenderer.invoke('auth-verify-otp', data),
+    logoutAuth: () => ipcRenderer.invoke('auth-logout'),
+
     // Nghiệp vụ chung (Tab 1 - Tab 7)
     getDanhSachTruyen: () => ipcRenderer.invoke('get-danh-sach-truyen'),
     getPendingTasks: (discordId) => ipcRenderer.invoke('get-pending-tasks', discordId),

@@ -1,13 +1,17 @@
 // ==========================================
-// 🚀 HỆ THỐNG MEOWTIME TOOL - BẢN FULL HOÀN CHỈNH (9 TAB + TAB QC RIÊNG)
+// 🚀 HỆ THỐNG MEOWTIME TOOL - BẢN FULL HOÀN CHỈNH (9 TAB + OTP DISCORD DM)
+//    + ĐĂNG NHẬP XÁC THỰC OTP 6 SỐ QUA DM DISCORD + KHÓA CỨNG ID BACKEND
 //    + TẢI QUA APP GẮN MÃ MỜ CHIA LÀN KHÔNG ĐÈ NHAU (TRANS / CLEAN / TYPE / QC / FIX)
 //    + TAB QC RIÊNG: GIAO DL (MÃ 2525), XEM DL BẢNG PHỤ, TẢI CHỌN LỌC, TRIỆU HỒI QL, NỘP SP + TICK CỘT S
-//    + GHI NHẬT KÝ TẢI ẨN VỀ KÊNH RIÊNG BOSS + KHÓA DRIVE HÀNG LOẠT
+//    + DỌN DẸP "DONE QC" & "TYPED" BẢO TOÀN CÔNG THỨC CỘT C (CHỐNG #REF!)
+//    + GHI NHẬT KÝ TẢI ẨN KÈM MÃ MÁY (DEVICE ID) + KHÓA QUYỀN DRIVE TRỰC TIẾP / TOÀN KHO
 // ==========================================
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
 const { google } = require('googleapis');
 
 let AdmZip = null;
@@ -53,7 +57,7 @@ const CONFIG = {
     CHANNEL_DONE_QC: "1509818144334680126",
     CHANNEL_QC_GIAO_DL: "1509818144334680126", // Kênh báo giao DL QC & triệu hồi Quản lý QC
     CHANNEL_DONE_FIX: "1492185759971672204",
-    // 🔒 DÁN ID KÊNH DISCORD RIÊNG TƯ (CHỈ BOSS + BOT XEM ĐƯỢC) ĐỂ GHI NHẬT KÝ TẢI ẨN:
+    // 🔒 DÁN ID KÊNH DISCORD RIÊNG TƯ (CHỈ BOSS + BOT XEM ĐƯỢC) ĐỂ GHI NHẬT KÝ ĐĂNG NHẬP & TẢI ẨN:
     CHANNEL_LOG_TAI: "1514183971347370025"
 };
 
@@ -72,7 +76,7 @@ global.droppedPool = [];
 const COL = {
     TRUYEN: 0,      // Cột A: Tên truyện
     CHAP: 1,        // Cột B: Chap
-    STATUS: 2,      // Cột C: Trạng thái (Typed / Done QC / Cleaned / ...)
+    STATUS: 2,      // Cột C: Trạng thái (ARRAYFORMULA - không ghi đè)
     TRANS: 3, LUONG_TRANS: 4, DL_TRANS: 5, DONE_TRANS: 6, NOTE_TRANS: 7,
     CLEAN: 8, LUONG_CLEAN: 9, DL_CLEAN: 10, DONE_CLEAN: 11, NOTE_CLEAN: 12,
     TYPE: 13, LUONG_TYPE: 14, DL_TYPE: 15, DONE_TYPE: 16, NOTE_TYPE: 17,
@@ -233,7 +237,6 @@ function layChapChuan(rows, i) {
     return chap || "(Không rõ)";
 }
 
-// Dựng mảng tên truyện chuẩn xác theo vùng gộp ô (merges) + fallback theo dòng
 function buildSeriesNameArray(rows, merges, seriesColIdx, chapColIdx) {
     const names = new Array(rows.length).fill("");
     (merges || []).forEach(m => {
@@ -263,7 +266,6 @@ function buildSeriesNameArray(rows, merges, seriesColIdx, chapColIdx) {
     return names;
 }
 
-// Tự tìm cột NGƯỜI QC trên Bảng Phụ (mặc định là cột L = index 11)
 function detectSheet2QCCol(rows) {
     const headerRows = [rows[0] || [], rows[1] || []];
     for (let col = 0; col < 20; col++) {
@@ -390,7 +392,7 @@ async function guiThongBaoDiscord(channelId, content) {
     }
 }
 
-// 🔒 HÀM GHI NHẬT KÝ TẢI ẨN (IM LẶNG TUYỆT ĐỐI - KHÔNG POPUP, KHÔNG PING)
+// 🔒 HÀM GHI NHẬT KÝ TẢI ẨN KÈM DẤU VÂN TAY MÁY TÍNH (IM LẶNG TUYỆT ĐỐI)
 async function ghiNhatKyTaiAn(logContent) {
     const token = String(CONFIG.DISCORD_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || '')
         .replace(/^Bot\s+/i, '')
@@ -399,6 +401,8 @@ async function ghiNhatKyTaiAn(logContent) {
     if (!token || !logChannel || !/^\d+$/.test(logChannel)) return;
 
     try {
+        const dev = getDeviceFingerprint();
+        const fullLog = `${String(logContent || '')}\n💻 Máy: \`${dev.hostName}\` | User: \`${dev.osUser}\` | DeviceID: \`${dev.deviceId}\``;
         await fetch(`https://discord.com/api/v10/channels/${logChannel}/messages`, {
             method: 'POST',
             headers: {
@@ -406,7 +410,7 @@ async function ghiNhatKyTaiAn(logContent) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                content: String(logContent || '').slice(0, 1950),
+                content: fullLog.slice(0, 1950),
                 allowed_mentions: { parse: [] }
             })
         });
@@ -553,6 +557,295 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
 });
+
+// ============================================================================
+// 5.5. HỆ THỐNG ĐĂNG NHẬP XÁC THỰC OTP QUA DM DISCORD + KHÓA ID PHÍA BACKEND
+// ============================================================================
+let activeSession = null;
+const otpStore = new Map(); // discordId -> { code, expiresAt, attempts, lastSentAt }
+
+function getDeviceFingerprint() {
+    const hostName = os.hostname() || 'UnknownPC';
+    let osUser = 'UnknownUser';
+    try { osUser = os.userInfo().username || 'UnknownUser'; } catch (e) {}
+    const cpuModel = (os.cpus() && os.cpus()[0] && os.cpus()[0].model) ? os.cpus()[0].model : '';
+    const raw = `${hostName}|${osUser}|${os.platform()}|${os.arch()}|${cpuModel}`;
+    const deviceId = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12).toUpperCase();
+    return { deviceId, hostName, osUser, platform: `${os.platform()} (${os.arch()})` };
+}
+
+function getSessionFilePath() {
+    return path.join(app.getPath('userData'), 'meowtime_auth_session.json');
+}
+
+function signSession(discordId, deviceId) {
+    const secret = `${CONFIG.DISCORD_BOT_TOKEN || 'meowtime_secret'}_${deviceId}`;
+    return crypto.createHmac('sha256', secret).update(String(discordId)).digest('hex');
+}
+
+function saveLocalSession(discordId, bietDanh) {
+    const dev = getDeviceFingerprint();
+    const sessionObj = {
+        discordId: String(discordId),
+        bietDanh: String(bietDanh),
+        deviceId: dev.deviceId,
+        loginAt: layGioNgayVN(),
+        sig: signSession(discordId, dev.deviceId)
+    };
+    fs.writeFileSync(getSessionFilePath(), JSON.stringify(sessionObj, null, 2), 'utf8');
+    activeSession = sessionObj;
+    return sessionObj;
+}
+
+function loadLocalSession() {
+    try {
+        const fp = getSessionFilePath();
+        if (!fs.existsSync(fp)) return null;
+        const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+        const dev = getDeviceFingerprint();
+        if (!parsed || !parsed.discordId || parsed.deviceId !== dev.deviceId) return null;
+        if (parsed.sig !== signSession(parsed.discordId, dev.deviceId)) return null;
+        return parsed;
+    } catch (e) {
+        return null;
+    }
+}
+
+function clearLocalSession() {
+    activeSession = null;
+    try {
+        const fp = getSessionFilePath();
+        if (fs.existsSync(fp)) fs.unlinkSync(fp);
+    } catch (e) {}
+}
+
+async function sendDiscordDM(targetDiscordId, messageText) {
+    const token = String(CONFIG.DISCORD_BOT_TOKEN || process.env.DISCORD_BOT_TOKEN || '')
+        .replace(/^Bot\s+/i, '')
+        .trim();
+    if (!token) return { ok: false, error: 'Chưa cấu hình Discord Bot Token!' };
+
+    try {
+        const dmRes = await fetch('https://discord.com/api/v10/users/@me/channels', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bot ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ recipient_id: String(targetDiscordId) })
+        });
+
+        if (!dmRes.ok) {
+            const errData = await dmRes.json().catch(() => ({}));
+            return { ok: false, status: dmRes.status, code: errData.code, error: errData.message || `HTTP ${dmRes.status}` };
+        }
+
+        const dmChannel = await dmRes.json();
+        if (!dmChannel || !dmChannel.id) {
+            return { ok: false, error: 'Không tạo được kênh tin nhắn riêng với tài khoản này.' };
+        }
+
+        const msgRes = await fetch(`https://discord.com/api/v10/channels/${dmChannel.id}/messages`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bot ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ content: messageText })
+        });
+
+        if (!msgRes.ok) {
+            const errData = await msgRes.json().catch(() => ({}));
+            return { ok: false, status: msgRes.status, code: errData.code, error: errData.message || `HTTP ${msgRes.status}` };
+        }
+
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: err.message };
+    }
+}
+
+const _origIpcHandle = ipcMain.handle.bind(ipcMain);
+
+// 1. Kiểm tra phiên đăng nhập khi mở app (tự hủy nếu bị xóa khỏi bảng Thanh_Vien)
+_origIpcHandle('auth-get-session', async () => {
+    if (!isDataLoaded) await taiDuLieuHeThong();
+    const saved = loadLocalSession();
+    if (!saved) {
+        activeSession = null;
+        return { loggedIn: false };
+    }
+
+    const latestName = thanhVienMap[saved.discordId];
+    if (!latestName) {
+        clearLocalSession();
+        return {
+            loggedIn: false,
+            message: '🔒 Tài khoản này không còn trong danh sách Thanh_Vien, vui lòng liên hệ Quản lý!'
+        };
+    }
+
+    saved.bietDanh = latestName;
+    activeSession = saved;
+    const role = (bankDataMap[saved.discordId] && bankDataMap[saved.discordId].role) || '';
+    return {
+        loggedIn: true,
+        discordId: saved.discordId,
+        bietDanh: latestName,
+        role
+    };
+});
+
+// 2. Gửi mã OTP 6 số vào DM Discord
+_origIpcHandle('auth-request-otp', async (event, discordIdRaw) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleanId = String(discordIdRaw || '').replace(/['"\s]/g, '');
+        if (!/^\d{15,22}$/.test(cleanId)) {
+            return { success: false, message: '⚠️ ID Discord phải là dãy số hợp lệ (17–20 chữ số)!' };
+        }
+
+        const bietDanh = thanhVienMap[cleanId];
+        if (!bietDanh) {
+            return { success: false, message: '❌ ID Discord này chưa được đăng ký trong bảng Thanh_Vien!' };
+        }
+
+        const now = Date.now();
+        const existing = otpStore.get(cleanId);
+        if (existing && (now - existing.lastSentAt) < 60 * 1000) {
+            const waitSec = Math.ceil((60 * 1000 - (now - existing.lastSentAt)) / 1000);
+            return { success: false, message: `⏳ Vui lòng đợi ${waitSec} giây nữa rồi mới gửi lại mã OTP!` };
+        }
+
+        const code = String(crypto.randomInt(100000, 1000000));
+        const dev = getDeviceFingerprint();
+        const dmText =
+            `🔐 **MÃ XÁC THỰC ĐĂNG NHẬP MEOWTIME TOOL**\n` +
+            `👤 Thành viên: **${bietDanh}**\n` +
+            `🔑 Mã OTP của bạn là: **\`${code}\`** *(có hiệu lực trong 5 phút)*\n` +
+            `💻 Thiết bị yêu cầu: \`${dev.hostName}\` (${dev.platform})\n\n` +
+            `⚠️ *Tuyệt đối không gửi mã này cho bất kỳ ai. Nếu không phải bạn yêu cầu đăng nhập, hãy báo ngay cho Boss!*`;
+
+        const sendRes = await sendDiscordDM(cleanId, dmText);
+        if (!sendRes.ok) {
+            if (sendRes.code === 50007 || sendRes.status === 403) {
+                return {
+                    success: false,
+                    message:
+                        '❌ Bot không nhắn tin riêng (DM) được cho tài khoản Discord của bạn!\n' +
+                        '👉 Cách bật: Vào Server Meowtime trên Discord → Chuột phải vào tên Server → Chọn **Cài đặt quyền riêng tư (Privacy Settings)** → Bật mục **Tin nhắn trực tiếp (Direct Messages)** rồi bấm Gửi Mã lại nhé.'
+                };
+            }
+            return { success: false, message: `❌ Không gửi được mã OTP qua Discord (${sendRes.error || 'Lỗi không xác định'}).` };
+        }
+
+        otpStore.set(cleanId, {
+            code,
+            expiresAt: now + 5 * 60 * 1000,
+            attempts: 0,
+            lastSentAt: now
+        });
+
+        return {
+            success: true,
+            bietDanh,
+            message: `📨 Đã gửi mã OTP 6 số vào **tin nhắn riêng (DM) Discord** của **${bietDanh}**! Hãy mở Discord kiểm tra và nhập mã vào ô bên dưới.`
+        };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi gửi OTP: ' + err.message };
+    }
+});
+
+// 3. Xác nhận mã OTP & khóa phiên đăng nhập theo máy tính hiện tại
+_origIpcHandle('auth-verify-otp', async (event, payload) => {
+    try {
+        if (!isDataLoaded) await taiDuLieuHeThong();
+        const cleanId = String((payload && payload.discordId) || '').replace(/['"\s]/g, '');
+        const inputCode = String((payload && payload.code) || '').replace(/\s/g, '');
+
+        const record = otpStore.get(cleanId);
+        if (!record) {
+            return { success: false, message: '⚠️ Bạn chưa yêu cầu gửi mã OTP hoặc mã đã bị hủy. Vui lòng bấm Gửi Mã lại!' };
+        }
+
+        if (Date.now() > record.expiresAt) {
+            otpStore.delete(cleanId);
+            return { success: false, message: '⏰ Mã OTP đã hết hạn (quá 5 phút). Vui lòng bấm Gửi Mã mới!' };
+        }
+
+        if (record.code !== inputCode) {
+            record.attempts += 1;
+            const left = 5 - record.attempts;
+            if (left <= 0) {
+                otpStore.delete(cleanId);
+                await ghiNhatKyTaiAn(
+                    `🚨 **[CẢNH BÁO NHẬP SAI OTP 5 LẦN]** — \`${layGioNgayVN()}\`\n` +
+                    `🎯 ID bị thử đăng nhập: \`${cleanId}\` (**${thanhVienMap[cleanId] || 'Không rõ'}**)`
+                );
+                return { success: false, message: '🚫 Nhập sai mã OTP quá 5 lần! Mã đã bị hủy, vui lòng gửi lại mã mới.' };
+            }
+            return { success: false, message: `❌ Mã OTP không đúng! Bạn còn **${left} lần** thử.` };
+        }
+
+        otpStore.delete(cleanId);
+        const bietDanh = thanhVienMap[cleanId];
+        if (!bietDanh) {
+            return { success: false, message: '❌ Không tìm thấy thành viên trong bảng Thanh_Vien!' };
+        }
+
+        saveLocalSession(cleanId, bietDanh);
+        const role = (bankDataMap[cleanId] && bankDataMap[cleanId].role) || '';
+
+        await ghiNhatKyTaiAn(
+            `🔑 **[LOG ĐĂNG NHẬP OTP THÀNH CÔNG]** — \`${layGioNgayVN()}\`\n` +
+            `👤 **${bietDanh}** (\`${cleanId}\` | Role: ${role || 'Trống'})`
+        );
+
+        return {
+            success: true,
+            discordId: cleanId,
+            bietDanh,
+            role,
+            message: `✅ Xác thực thành công! Xin chào **${bietDanh}**.`
+        };
+    } catch (err) {
+        return { success: false, message: '❌ Lỗi xác thực OTP: ' + err.message };
+    }
+});
+
+// 4. Đăng xuất
+_origIpcHandle('auth-logout', async () => {
+    clearLocalSession();
+    return { success: true };
+});
+
+// BỌC BẢO VỆ TOÀN BỘ LỆNH IPC PHÍA SAU: BẮT BUỘC ĐĂNG NHẬP & ÉP DÙNG ĐÚNG ID ĐÃ XÁC THỰC
+const PUBLIC_CHANNELS = new Set(['get-danh-sach-truyen']);
+const STRING_ID_CHANNELS = new Set(['get-pending-tasks', 'nganhang', 'get-qc-pending-tasks']);
+const OBJECT_ID_CHANNELS = new Set([
+    'done', 'nopsanpham', 'nhanviec', 'nhan-drop', 'xinnghi', 'doidl',
+    'download-chapter', 'download-chapter-qc', 'summon-qc-manager',
+    'scan-qc-folder-options', 'download-qc-selected'
+]);
+
+ipcMain.handle = (channel, listener) => {
+    return _origIpcHandle(channel, async (event, ...args) => {
+        if (!PUBLIC_CHANNELS.has(channel)) {
+            if (!activeSession || !activeSession.discordId) {
+                return { success: false, message: '🔒 Bạn chưa đăng nhập xác thực OTP! Vui lòng đăng nhập lại.' };
+            }
+            if (STRING_ID_CHANNELS.has(channel)) {
+                args[0] = activeSession.discordId;
+            } else if (OBJECT_ID_CHANNELS.has(channel)) {
+                args[0] = Object.assign({}, args[0] || {}, {
+                    discordId: activeSession.discordId,
+                    id: activeSession.discordId
+                });
+            }
+        }
+        return await listener(event, ...args);
+    });
+};
 
 // ==========================================
 // 6. CÁC LỆNH IPC NGHIỆP VỤ CHÍNH (TAB 1 - TAB 7 & TAB 9)
@@ -1237,7 +1530,7 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
         }
 
         if (viTriInput === 'QC') {
-            // 1. Gắn link & tô màu Bảng Phụ QLY (ưu tiên tab theo loại truyện, có quét dự phòng tab còn lại)
+            // 1. Gắn link & tô màu Bảng Phụ QLY
             try {
                 const preferredTab = (thongTin.loai && thongTin.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
                 const tabOrder = preferredTab === 'MANGA' ? ['MANGA', 'MANHWA'] : ['MANHWA', 'MANGA'];
@@ -1350,7 +1643,7 @@ ipcMain.handle('nopsanpham', async (event, payload) => {
                 }
 
                 if (qcRowIndex !== -1) {
-                    const qcColLetter = colIndexToLetter(COL.DONE_QC); // Cột S
+                    const qcColLetter = colIndexToLetter(COL.DONE_QC);
                     await sheets.spreadsheets.values.update({
                         spreadsheetId: CONFIG.SPREADSHEET_ID,
                         range: `Bang_Lam_Viec!${qcColLetter}${qcRowIndex}`,
@@ -1887,6 +2180,7 @@ ipcMain.handle('checkhan', async () => {
     }
 });
 
+// DỌN DẸP CẢ "DONE QC" VÀ "TYPED" — TUYỆT ĐỐI KHÔNG GHI ĐÈ CỘT C (GIỮ NGUYÊN ARRAYFORMULA Ở C1)
 ipcMain.handle('dondep', async () => {
     try {
         const resWork = await sheets.spreadsheets.values.get({
@@ -1897,8 +2191,9 @@ ipcMain.handle('dondep', async () => {
         let blocks = [], start = -1;
 
         for (let i = 1; i < rows.length; i++) {
-            let vA = getCell(rows[i] || [], 0), vB = getCell(rows[i] || [], 1), vC = getCell(rows[i] || [], 2);
-            let isE = (vA === "" && vB === "" && vC === "" && getCell(rows[i] || [], 3) === "");
+            let vA = getCell(rows[i] || [], 0);
+            let vB = getCell(rows[i] || [], 1);
+            let isE = (vA === "" && vB === "" && getCell(rows[i] || [], 3) === "" && getCell(rows[i] || [], 8) === "" && getCell(rows[i] || [], 13) === "");
             if (vA !== "") {
                 if (start !== -1) blocks.push({ s: start, e: i - 1 });
                 start = i;
@@ -1910,37 +2205,66 @@ ipcMain.handle('dondep', async () => {
         }
         if (start !== -1) blocks.push({ s: start, e: rows.length - 1 });
 
-        let dataToUpdateJob = [], total = 0;
+        let dataToUpdateJob = [], totalDoneQC = 0, totalTyped = 0;
+
         for (let b of blocks) {
             let kept = [], delCount = 0;
             for (let r = b.s; r <= b.e; r++) {
                 let row = rows[r] || [];
-                if (getCell(row, 2).trim().toLowerCase() === 'done qc') { delCount++; total++; }
-                else kept.push(row);
-            }
-            if (delCount > 0) {
-                let newValues = [];
-                for (let i = 0; i < (b.e - b.s + 1); i++) {
-                    let rd = [];
-                    if (i < kept.length) {
-                        for (let c = 1; c <= 25; c++) rd.push(kept[i][c] !== undefined ? kept[i][c] : "");
-                    } else {
-                        rd = Array(25).fill("");
-                    }
-                    newValues.push(rd);
+                const statusC = getCell(row, 2).trim().toLowerCase();
+                const doneQC = getCell(row, COL.DONE_QC).toLowerCase() === 'true';
+                const hasType = getCell(row, COL.TYPE) !== '';
+                const doneType = getCell(row, COL.DONE_TYPE).toLowerCase() === 'true';
+
+                if (statusC === 'done qc' || doneQC) {
+                    delCount++;
+                    totalDoneQC++;
+                } else if (statusC === 'typed' || (hasType && doneType)) {
+                    delCount++;
+                    totalTyped++;
+                } else {
+                    kept.push(row);
                 }
-                dataToUpdateJob.push({ range: `Bang_Lam_Viec!B${b.s + 1}:Z${b.e + 1}`, values: newValues });
+            }
+
+            if (delCount > 0) {
+                let colBValues = [];
+                let colDtoZValues = [];
+
+                for (let i = 0; i < (b.e - b.s + 1); i++) {
+                    if (i < kept.length) {
+                        colBValues.push([kept[i][1] !== undefined ? kept[i][1] : ""]);
+                        let rd = [];
+                        for (let c = 3; c <= 25; c++) {
+                            rd.push(kept[i][c] !== undefined ? kept[i][c] : "");
+                        }
+                        colDtoZValues.push(rd);
+                    } else {
+                        colBValues.push([""]);
+                        colDtoZValues.push(Array(23).fill(""));
+                    }
+                }
+
+                // Tách riêng B và D:Z — tuyệt đối KHÔNG ghi vào cột C để tránh lỗi #REF! công thức ARRAYFORMULA
+                dataToUpdateJob.push(
+                    { range: `Bang_Lam_Viec!B${b.s + 1}:B${b.e + 1}`, values: colBValues },
+                    { range: `Bang_Lam_Viec!D${b.s + 1}:Z${b.e + 1}`, values: colDtoZValues }
+                );
             }
         }
 
+        const total = totalDoneQC + totalTyped;
         if (dataToUpdateJob.length > 0) {
             await sheets.spreadsheets.values.batchUpdate({
                 spreadsheetId: CONFIG.SPREADSHEET_ID,
                 requestBody: { valueInputOption: 'USER_ENTERED', data: dataToUpdateJob }
             });
-            return { success: true, message: `✅ **DỌN DẸP HOÀN TẤT!**\n🧹 Đã xóa và đẩy lên thành công **${total} chap** ("Done QC").` };
+            return {
+                success: true,
+                message: `✅ **DỌN DẸP HOÀN TẤT!**\n🧹 Đã xóa và đẩy lên tổng cộng **${total} chap** (**${totalDoneQC}** Done QC + **${totalTyped}** Typed).`
+            };
         }
-        return { success: true, message: `🤷 Không tìm thấy chap nào mang trạng thái "Done QC" để dọn dẹp!` };
+        return { success: true, message: `🤷 Không tìm thấy chap nào mang trạng thái "Done QC" hoặc "Typed" để dọn dẹp!` };
     } catch (err) {
         return { success: false, message: '❌ Lỗi dọn dẹp: ' + err.message };
     }
@@ -2484,8 +2808,6 @@ ipcMain.handle('download-chapter-qc', async (event, payload) => {
 // ============================================================================
 // 8. TAB 8 RIÊNG CHO QC: QUẢN LÝ GIAO DL (MÃ 2525) + XEM DL BẢNG PHỤ + TẢI CHỌN LỌC + TRIỆU HỒI QL
 // ============================================================================
-
-// Helper: đọc dữ liệu cả 2 tab MANHWA & MANGA từ Bảng Phụ QLY
 async function loadSheet2BothTabs() {
     const resMeta = await sheets.spreadsheets.get({
         spreadsheetId: SPREADSHEET_ID_2,
@@ -2548,7 +2870,6 @@ ipcMain.handle('get-unqc-chapters', async () => {
             loadSheet2BothTabs()
         ]);
 
-        // Bản đồ chap đã được giao QC trên Bảng Phụ để hiển thị trạng thái rõ ràng cho Quản lý
         const assignedMap = {};
         for (const tabData of Object.values(sheet2Data)) {
             for (let i = 2; i < tabData.rows.length; i++) {
@@ -2581,7 +2902,6 @@ ipcMain.handle('get-unqc-chapters', async () => {
             const doneQCColS = getCell(r, COL.DONE_QC).toLowerCase();
             const isQCChecked = (doneQCColS === 'true' || doneQCColS === 'x');
 
-            // Đúng chuẩn cột C là "Typed" và cột S chưa tick
             if (statusColC === 'typed' && !isQCChecked) {
                 const assigned = assignedMap[`${xoaRac(truyenRaw)}___${chap.toLowerCase()}`];
                 chapters.push({
@@ -2596,7 +2916,6 @@ ipcMain.handle('get-unqc-chapters', async () => {
             }
         }
 
-        // Ưu tiên đẩy các chap CHƯA GIAO QC lên đầu danh sách
         chapters.sort((a, b) => Number(a.alreadyAssigned) - Number(b.alreadyAssigned));
         return { success: true, chapters };
     } catch (err) {
@@ -2621,7 +2940,6 @@ ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
             return { success: false, message: '⚠️ Thiếu thông tin thành viên QC hoặc danh sách chap!' };
         }
 
-        // Hạn chỉ hiển thị ngày/tháng (dd/mm)
         const dlDateObj = new Date(layNgayVN().getTime() + days * 86400000);
         const deadlineStr = formatDL(dlDateObj);
 
@@ -2643,7 +2961,6 @@ ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
             let targetTab = null;
             let targetRowIndex = -1;
 
-            // 1. Tìm đúng dòng chap trên Bảng Phụ
             for (const tabName of tabOrder) {
                 const td = sheet2Data[tabName];
                 if (!td) continue;
@@ -2657,7 +2974,6 @@ ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
                 if (targetRowIndex !== -1) break;
             }
 
-            // 2. Nếu chap chưa có dòng sẵn trên Bảng Phụ -> tự điền vào ô trống trong block truyện hoặc chèn dòng mới
             if (targetRowIndex === -1) {
                 targetTab = sheet2Data[preferredTab] ? preferredTab : Object.keys(sheet2Data)[0];
                 const td = sheet2Data[targetTab];
@@ -2729,12 +3045,10 @@ ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
                         requestBody: { valueInputOption: 'USER_ENTERED', data: initCells }
                     });
 
-                    // Nạp lại chỉ số dòng Bảng Phụ sau khi chèn thêm dòng
                     sheet2Data = await loadSheet2BothTabs();
                 }
             }
 
-            // 3. Ghi Hạn (Cột H) và Tên QC (Cột L - NGƯỜI QC)
             const tdFinal = sheet2Data[targetTab];
             const qcColLetter = colIndexToLetter(tdFinal.qcColIdx);
             const batchData = [
@@ -2742,7 +3056,6 @@ ipcMain.handle('assign-qc-deadlines', async (event, payload) => {
                 { range: `${targetTab}!${qcColLetter}${targetRowIndex}`, values: [[memberName]] }
             ];
 
-            // Tự điền tiêu đề cột L2 = "NGƯỜI QC" nếu đang trống
             if (!headerEnsured.has(targetTab)) {
                 const h1 = getCell(tdFinal.rows[0] || [], tdFinal.qcColIdx);
                 const h2 = getCell(tdFinal.rows[1] || [], tdFinal.qcColIdx);
@@ -2808,7 +3121,6 @@ ipcMain.handle('get-qc-pending-tasks', async (event, discordIdRaw) => {
                 const qcWorkers = getCell(r, td.qcColIdx).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
                 if (!qcWorkers.includes(targetLower)) continue;
 
-                // Nếu cột F (LINK SP) đã có dữ liệu tức là QC đã nộp rồi -> bỏ qua
                 const linkSP = getCell(r, COL_S2.LINK_SP);
                 if (linkSP !== "") continue;
 
@@ -2858,7 +3170,6 @@ ipcMain.handle('summon-qc-manager', async (event, payload) => {
     }
 });
 
-// Helper chống leak: kiểm tra QC có đúng là được giao chap này trên Bảng Phụ hay không
 async function verifyQCAuthorizedForChapter(discordId, bietDanh, bData, truyenName, chapStr) {
     const isBossOrManager = (discordId === QC_MANAGER_DISCORD_ID) || /(boss|admin|lead|quản|ql|chủ|owner)/i.test(bData.role || '');
     if (isBossOrManager) return { allowed: true, reason: 'ADMIN' };
@@ -2929,7 +3240,6 @@ ipcMain.handle('scan-qc-folder-options', async (event, payload) => {
             return { success: false, message: `❌ Không tìm thấy thư mục Chap "${chap}" trên Drive của bộ ${info.tenGoc}.` };
         }
 
-        // Kiểm tra từng loại thực tế tồn tại trong thư mục Chap
         const rawSub = await findChildFolderInsensitive(uploadDrive, chapFolder.id, ['RAW']);
         const rawFiles = await listNonFolderFiles(uploadDrive, rawSub ? rawSub.id : chapFolder.id);
         const hasRaw = rawFiles.length > 0;
@@ -2976,7 +3286,6 @@ ipcMain.handle('download-qc-selected', async (event, payload) => {
         const info = thongTinMap[xoaRac(truyen)];
         if (!info) return { success: false, message: `❌ Không tìm thấy thông tin bộ truyện "${truyen}".` };
 
-        // Chốt bảo mật: xác minh đúng người QC đang được giao chap này trên Bảng Phụ
         const auth = await verifyQCAuthorizedForChapter(discordId, bietDanh, bData, info.tenGoc, chap);
         if (!auth.allowed) {
             await ghiNhatKyTaiAn(
@@ -3043,12 +3352,10 @@ ipcMain.handle('download-qc-selected', async (event, payload) => {
             return { success: false, message: `❌ Không có file nào để tải!\n${missingNotes.join('\n')}` };
         }
 
-        // Đóng mã mờ làn QC (MxxQ) & tải về máy
         const wmCfg = ROLE_WM_CONFIG.QC;
         const wmCode = `M${bData.row}${wmCfg.suffix}`;
         const savedCount = await executeDownloadJobs(uploadDrive, downloadJobs, wmCode, wmCfg.band, bData.row, 'qc');
 
-        // Ghi nhật ký tải ẩn về kênh riêng Boss
         const countSummary = Object.entries(savedCount).map(([k, v]) => `${k}: ${v} file`).join(' | ');
         await ghiNhatKyTaiAn(
             `👁️ **[LOG TẢI QC]** — \`${layGioNgayVN()}\`\n` +
@@ -3070,7 +3377,7 @@ ipcMain.handle('download-qc-selected', async (event, payload) => {
     }
 });
 
-// --- ADMIN: TRA CỨU MÃ TRUY VẾT (HỖ TRỢ M14 / M14R / M14C / M14T / M14Q / M14F) ---
+// --- ADMIN: TRA CỨU MÃ TRUY VẾT ---
 ipcMain.handle('tra-cuu-ma-truy-vet', async (event, rawCode) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -3104,72 +3411,133 @@ ipcMain.handle('tra-cuu-ma-truy-vet', async (event, rawCode) => {
 });
 
 // ============================================================================
-// 9. ADMIN: TỰ ĐỘNG KHÓA QUYỀN TOÀN BỘ THƯ MỤC TRUYỆN TRÊN GOOGLE DRIVE
+// 9. ADMIN: KHÓA QUYỀN DRIVE TRỰC TIẾP THEO LINK HOẶC TOÀN BỘ KHO TRUYỆN
 // ============================================================================
-function getAllDriveClients() {
-    if (refreshTokens.length === 0) return [drive];
-    return refreshTokens.map(token => {
-        const authClient = new google.auth.OAuth2(CLIENT_ID, CLIENT_SECRET, "https://developers.google.com/oauthplayground");
-        authClient.setCredentials({ refresh_token: token });
-        return google.drive({ version: 'v3', auth: authClient });
-    });
+async function getAllDriveClientsWithEmail() {
+    const tokens = refreshTokens.length > 0 ? refreshTokens : [null];
+    const list = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        let client = drive;
+        if (token) {
+            const authClient = new google.auth.OAuth2(CLIENT_ID, CLIENT_SECRET, "https://developers.google.com/oauthplayground");
+            authClient.setCredentials({ refresh_token: token });
+            client = google.drive({ version: 'v3', auth: authClient });
+        }
+        let email = '';
+        let rootId = '';
+        try {
+            const [about, rootRes] = await Promise.all([
+                client.about.get({ fields: 'user(emailAddress)' }),
+                client.files.get({ fileId: 'root', fields: 'id' })
+            ]);
+            email = (about?.data?.user?.emailAddress || '').toLowerCase().trim();
+            rootId = rootRes?.data?.id || '';
+        } catch (e) {}
+        list.push({ accNum: i + 1, client, email, rootId });
+    }
+    return list;
 }
 
-async function lockSingleFolder(driveClients, folderId, whitelistEmails) {
+async function getFolderFullInfo(clientEntries, folderId) {
+    let name = '';
+    const parentSet = new Set();
+    const ownerEmails = new Set();
+
+    for (const entry of clientEntries) {
+        try {
+            const res = await entry.client.files.get({
+                fileId: folderId,
+                fields: 'id, name, parents, owners(emailAddress)',
+                supportsAllDrives: true
+            });
+            const d = res.data || {};
+            if (!name && d.name) name = d.name;
+            if (Array.isArray(d.parents)) d.parents.forEach(p => parentSet.add(p));
+            if (Array.isArray(d.owners)) {
+                d.owners.forEach(o => {
+                    if (o.emailAddress) ownerEmails.add(o.emailAddress.toLowerCase().trim());
+                });
+            }
+        } catch (e) {}
+    }
+    return { id: folderId, name: name || folderId, parents: Array.from(parentSet), ownerEmails };
+}
+
+async function listAllPermissions(client, folderId) {
+    let perms = [], pt = null;
+    do {
+        const res = await client.permissions.list({
+            fileId: folderId,
+            fields: 'nextPageToken, permissions(id, type, role, emailAddress)',
+            pageSize: 100,
+            pageToken: pt,
+            supportsAllDrives: true
+        });
+        perms = perms.concat(res.data.permissions || []);
+        pt = res.data.nextPageToken;
+    } while (pt);
+    return perms;
+}
+
+async function lockSingleFolder(clientEntries, folderId, whitelistEmails, errorSamples) {
     let removedAnyone = 0;
     let removedUsers = 0;
-    let permList = null;
-    let activeClient = null;
 
-    for (const client of driveClients) {
+    const meta = await getFolderFullInfo(clientEntries, folderId);
+
+    const orderedEntries = [
+        ...clientEntries.filter(e => e.email && meta.ownerEmails.has(e.email)),
+        ...clientEntries.filter(e => !e.email || !meta.ownerEmails.has(e.email))
+    ];
+
+    let permList = null;
+    for (const entry of orderedEntries) {
         try {
-            const res = await client.permissions.list({
-                fileId: folderId,
-                fields: 'permissions(id, type, role, emailAddress, permissionDetails(inherited))',
-                pageSize: 100
-            });
-            permList = res.data.permissions || [];
-            activeClient = client;
+            permList = await listAllPermissions(entry.client, folderId);
             break;
         } catch (e) {}
     }
 
-    if (!permList || !activeClient) {
-        return { ok: false, removedAnyone: 0, removedUsers: 0 };
+    if (!permList) {
+        return { ok: false, removedAnyone: 0, removedUsers: 0, name: meta.name };
     }
 
     for (const p of permList) {
         if (p.role === 'owner') continue;
 
-        if (Array.isArray(p.permissionDetails) && p.permissionDetails.length > 0) {
-            const allInherited = p.permissionDetails.every(d => d.inherited === true);
-            if (allInherited) continue;
-        }
-
         const isPublic = (p.type === 'anyone' || p.type === 'domain');
         const emailLower = (p.emailAddress || '').toLowerCase().trim();
-        const isUnauthorizedUser = (p.type === 'user' && emailLower && !whitelistEmails.has(emailLower));
+        const isUnauthorizedUser = ((p.type === 'user' || p.type === 'group') && (!emailLower || !whitelistEmails.has(emailLower)));
 
         if (!isPublic && !isUnauthorizedUser) continue;
 
         let deleted = false;
-        const orderedClients = [activeClient, ...driveClients.filter(c => c !== activeClient)];
-        for (const client of orderedClients) {
+        let lastErr = '';
+        for (const entry of orderedEntries) {
             try {
-                await client.permissions.delete({ fileId: folderId, permissionId: p.id });
+                await entry.client.permissions.delete({
+                    fileId: folderId,
+                    permissionId: p.id,
+                    supportsAllDrives: true
+                });
                 deleted = true;
                 break;
-            } catch (e) {}
+            } catch (e) {
+                lastErr = e.message || String(e);
+            }
         }
 
         if (deleted) {
             if (isPublic) removedAnyone++;
             else removedUsers++;
-            await new Promise(r => setTimeout(r, 200));
+            await new Promise(r => setTimeout(r, 120));
+        } else if (lastErr && errorSamples.size < 8) {
+            errorSamples.add(`[${meta.name}] ${emailLower || p.type}: ${lastErr}`);
         }
     }
 
-    return { ok: true, removedAnyone, removedUsers };
+    return { ok: true, removedAnyone, removedUsers, name: meta.name };
 }
 
 async function listSubFoldersOnly(driveClient, parentId) {
@@ -3179,7 +3547,9 @@ async function listSubFoldersOnly(driveClient, parentId) {
             q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
             fields: 'nextPageToken, files(id, name)',
             pageSize: 1000,
-            pageToken: pt
+            pageToken: pt,
+            supportsAllDrives: true,
+            includeItemsFromAllDrives: true
         });
         folders = folders.concat(res.data.files || []);
         pt = res.data.nextPageToken;
@@ -3192,9 +3562,11 @@ ipcMain.handle('khoa-toan-bo-drive', async (event, payload) => {
         if (!isDataLoaded) await taiDuLieuHeThong();
 
         const extraEmailsRaw = String((payload && payload.extraEmails) || '');
+        const directLinkRaw = String((payload && payload.directLink) || '').trim();
         const deepScan = Boolean(payload && payload.deepScan);
 
-        const driveClients = getAllDriveClients();
+        const clientEntries = await getAllDriveClientsWithEmail();
+        const myDriveRootIds = new Set(clientEntries.map(e => e.rootId).filter(Boolean));
         const whitelistEmails = new Set();
 
         extraEmailsRaw
@@ -3203,14 +3575,82 @@ ipcMain.handle('khoa-toan-bo-drive', async (event, payload) => {
             .filter(e => e.includes('@'))
             .forEach(e => whitelistEmails.add(e));
 
-        for (const client of driveClients) {
-            try {
-                const about = await client.about.get({ fields: 'user(emailAddress)' });
-                const sysEmail = about?.data?.user?.emailAddress;
-                if (sysEmail) whitelistEmails.add(sysEmail.toLowerCase().trim());
-            } catch (e) {}
+        clientEntries.forEach(e => {
+            if (e.email) whitelistEmails.add(e.email);
+        });
+
+        let totalFoldersLocked = 0;
+        let totalAnyoneRemoved = 0;
+        let totalUsersRemoved = 0;
+        const errorSamples = new Set();
+
+        // CHẾ ĐỘ 1: KHÓA TRỰC TIẾP ĐÚNG LINK FOLDER ĐÃ DÁN
+        if (directLinkRaw) {
+            const targetIds = directLinkRaw
+                .split(/[,;\n\s]+/)
+                .map(s => extractDriveId(s.trim()))
+                .filter(Boolean);
+
+            if (targetIds.length === 0) {
+                return { success: false, message: '❌ Link folder Drive dán vào không hợp lệ!' };
+            }
+
+            const lockedNames = [];
+            for (let i = 0; i < targetIds.length; i++) {
+                const fid = targetIds[i];
+                if (mainWindow) {
+                    mainWindow.webContents.send('lock-progress', {
+                        current: i + 1,
+                        total: targetIds.length,
+                        label: `Đang khóa trực tiếp folder ${fid}...`
+                    });
+                }
+
+                const res = await lockSingleFolder(clientEntries, fid, whitelistEmails, errorSamples);
+                if (res.ok) {
+                    totalFoldersLocked++;
+                    totalAnyoneRemoved += res.removedAnyone;
+                    totalUsersRemoved += res.removedUsers;
+                    lockedNames.push(`${res.name} (gỡ ${res.removedUsers} Gmail, ${res.removedAnyone} link công khai)`);
+
+                    if (deepScan) {
+                        const subFolders = await listSubFoldersOnly(clientEntries[0].client, fid);
+                        for (let j = 0; j < subFolders.length; j++) {
+                            const sf = subFolders[j];
+                            if (mainWindow) {
+                                mainWindow.webContents.send('lock-progress', {
+                                    current: j + 1,
+                                    total: subFolders.length,
+                                    label: `[Thư mục con] ${sf.name}`
+                                });
+                            }
+                            const sRes = await lockSingleFolder(clientEntries, sf.id, whitelistEmails, errorSamples);
+                            if (sRes.ok) {
+                                totalFoldersLocked++;
+                                totalAnyoneRemoved += sRes.removedAnyone;
+                                totalUsersRemoved += sRes.removedUsers;
+                            }
+                        }
+                    }
+                } else {
+                    errorSamples.add(`Không đọc được quyền của folder ID ${fid} (kiểm tra xem acc tool có phải Owner/Editor không).`);
+                }
+            }
+
+            let msg = `🔒 **ĐÃ KHÓA TRỰC TIẾP FOLDER HOÀN TẤT!**\n` +
+                      `- 🗂️ Đã xử lý: **${lockedNames.length > 0 ? lockedNames.join(' | ') : 'Không thành công'}**\n` +
+                      `- 📁 Tổng thư mục đã kiểm tra: **${totalFoldersLocked}**\n` +
+                      `- 🌐 Đã tắt link công khai (Anyone): **${totalAnyoneRemoved} lượt**\n` +
+                      `- 👤 Đã gỡ quyền Gmail thành viên: **${totalUsersRemoved} lượt**\n` +
+                      `- 🛡️ Email giữ lại: ${Array.from(whitelistEmails).join(', ')}`;
+
+            if (errorSamples.size > 0) {
+                msg += `\n\n⚠️ **Chi tiết lỗi Google Drive:**\n- ${Array.from(errorSamples).join('\n- ')}`;
+            }
+            return { success: true, message: msg };
         }
 
+        // CHẾ ĐỘ 2: QUÉT TOÀN BỘ KHO TRUYỆN + TỰ LEO NGƯỢC THƯ MỤC CHA
         const seenIds = new Set();
         const seriesList = [];
         for (const info of Object.values(thongTinMap)) {
@@ -3225,11 +3665,41 @@ ipcMain.handle('khoa-toan-bo-drive', async (event, payload) => {
             return { success: false, message: '❌ Không tìm thấy Link Drive bộ truyện nào trong bảng Thong_Tin_Truyen!' };
         }
 
-        let totalFoldersLocked = 0;
-        let totalAnyoneRemoved = 0;
-        let totalUsersRemoved = 0;
-        let failedSeries = [];
+        const ancestorMap = new Map();
+        const visitedForClimb = new Set();
 
+        async function collectAncestors(folderId, depth) {
+            if (depth > 8 || visitedForClimb.has(folderId)) return;
+            visitedForClimb.add(folderId);
+            const info = await getFolderFullInfo(clientEntries, folderId);
+            for (const pid of info.parents) {
+                if (!pid || myDriveRootIds.has(pid)) continue;
+                const pInfo = await getFolderFullInfo(clientEntries, pid);
+                const prev = ancestorMap.get(pid);
+                if (!prev || depth > prev.depth) {
+                    ancestorMap.set(pid, { id: pid, name: pInfo.name, depth });
+                }
+                await collectAncestors(pid, depth + 1);
+            }
+        }
+
+        for (let i = 0; i < seriesList.length; i++) {
+            await collectAncestors(seriesList[i].folderId, 1);
+        }
+
+        const sortedAncestors = Array.from(ancestorMap.values()).sort((a, b) => b.depth - a.depth);
+        const lockedParentNames = [];
+        for (const anc of sortedAncestors) {
+            const aRes = await lockSingleFolder(clientEntries, anc.id, whitelistEmails, errorSamples);
+            if (aRes.ok) {
+                totalFoldersLocked++;
+                totalAnyoneRemoved += aRes.removedAnyone;
+                totalUsersRemoved += aRes.removedUsers;
+                lockedParentNames.push(`${anc.name} (gỡ ${aRes.removedUsers} Gmail)`);
+            }
+        }
+
+        let failedSeries = [];
         for (let i = 0; i < seriesList.length; i++) {
             const s = seriesList[i];
             if (mainWindow) {
@@ -3239,54 +3709,37 @@ ipcMain.handle('khoa-toan-bo-drive', async (event, payload) => {
                     label: s.tenGoc
                 });
             }
-
-            const rootRes = await lockSingleFolder(driveClients, s.folderId, whitelistEmails);
-            if (!rootRes.ok) {
-                failedSeries.push(s.tenGoc);
-                continue;
-            }
-
+            const rootRes = await lockSingleFolder(clientEntries, s.folderId, whitelistEmails, errorSamples);
+            if (!rootRes.ok) { failedSeries.push(s.tenGoc); continue; }
             totalFoldersLocked++;
             totalAnyoneRemoved += rootRes.removedAnyone;
             totalUsersRemoved += rootRes.removedUsers;
 
             if (deepScan) {
                 try {
-                    const chapFolders = await listSubFoldersOnly(driveClients[0], s.folderId);
+                    const chapFolders = await listSubFoldersOnly(clientEntries[0].client, s.folderId);
                     for (const cf of chapFolders) {
-                        const cRes = await lockSingleFolder(driveClients, cf.id, whitelistEmails);
+                        const cRes = await lockSingleFolder(clientEntries, cf.id, whitelistEmails, errorSamples);
                         if (cRes.ok) {
                             totalFoldersLocked++;
                             totalAnyoneRemoved += cRes.removedAnyone;
                             totalUsersRemoved += cRes.removedUsers;
                         }
-                        try {
-                            const roleFolders = await listSubFoldersOnly(driveClients[0], cf.id);
-                            for (const rf of roleFolders) {
-                                const rRes = await lockSingleFolder(driveClients, rf.id, whitelistEmails);
-                                if (rRes.ok) {
-                                    totalFoldersLocked++;
-                                    totalAnyoneRemoved += rRes.removedAnyone;
-                                    totalUsersRemoved += rRes.removedUsers;
-                                }
-                            }
-                        } catch (e) {}
                     }
                 } catch (e) {}
             }
         }
 
         let msg = `🔒 **ĐÃ KHÓA QUYỀN DRIVE HOÀN TẤT!**\n` +
+                  `- 🗂️ Thư mục cha đã khóa: **${lockedParentNames.length > 0 ? lockedParentNames.join(' → ') : 'Không có'}**\n` +
                   `- 📚 Số bộ truyện đã quét: **${seriesList.length}**\n` +
                   `- 📁 Tổng thư mục đã kiểm tra: **${totalFoldersLocked}**\n` +
                   `- 🌐 Đã tắt link công khai (Anyone): **${totalAnyoneRemoved} lượt**\n` +
                   `- 👤 Đã gỡ quyền Gmail thành viên: **${totalUsersRemoved} lượt**\n` +
-                  `- 🛡️ Email hệ thống & ngoại lệ được giữ nguyên: ${Array.from(whitelistEmails).join(', ') || 'Chỉ chủ sở hữu'}`;
+                  `- 🛡️ Email giữ lại: ${Array.from(whitelistEmails).join(', ')}`;
 
-        if (failedSeries.length > 0) {
-            msg += `\n\n⚠️ **Không đủ quyền khóa (${failedSeries.length} bộ — có thể do acc khác sở hữu):**\n- ${failedSeries.join('\n- ')}`;
-        }
-
+        if (errorSamples.size > 0) msg += `\n\n⚠️ **Chi tiết lỗi Google Drive:**\n- ${Array.from(errorSamples).join('\n- ')}`;
+        if (failedSeries.length > 0) msg += `\n\n⚠️ **Không đọc được quyền (${failedSeries.length} bộ):**\n- ${failedSeries.join('\n- ')}`;
         return { success: true, message: msg };
     } catch (err) {
         return { success: false, message: '❌ Lỗi khóa quyền Drive: ' + err.message };
