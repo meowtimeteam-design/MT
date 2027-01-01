@@ -1181,7 +1181,7 @@ ipcMain.handle('done', async (event, payload) => {
     }
 });
 
-// --- TAB 2: THÊM CHAP MỚI (ẨN LINK DRIVE CÔNG KHAI ĐỂ CHỐNG TUỒN) ---
+// --- TAB 2: THÊM CHAP MỚI (BẢNG CHÍNH + BẢNG PHỤ QLY TỰ ĐỘNG TẠO KHUNG MỚI) ---
 ipcMain.handle('chapmoi', async (event, payload) => {
     try {
         if (!isDataLoaded) await taiDuLieuHeThong();
@@ -1207,6 +1207,9 @@ ipcMain.handle('chapmoi', async (event, payload) => {
             : (chapInput.includes(',') ? chapInput.split(',').map(s => s.trim()) : [chapInput]);
         const numChaps = chapList.length;
 
+        // =====================================================================
+        // PHẦN 1: GHI VÀO BẢNG CHÍNH (Bang_Lam_Viec)
+        // =====================================================================
         const [resWork, resSheet] = await Promise.all([
             sheets.spreadsheets.values.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, range: 'Bang_Lam_Viec!A1:Z5000' }),
             sheets.spreadsheets.get({ spreadsheetId: CONFIG.SPREADSHEET_ID, fields: 'sheets(properties(sheetId,title),merges)' })
@@ -1319,78 +1322,368 @@ ipcMain.handle('chapmoi', async (event, payload) => {
             requestBody: { valueInputOption: 'USER_ENTERED', data: dU }
         });
 
-        // Cắm chap sang Bảng Phụ QLY
+        // =====================================================================
+        // PHẦN 2: GHI VÀO BẢNG PHỤ QLY (ĐỌC CHUẨN SMART CHIP + TỰ TẠO KHUNG MỚI SÁT BỘ CUỐI)
+        // =====================================================================
+        let sheet2StatusMsg = "";
         try {
-            const sheet2Tab = (info.loai && info.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
-            const [resWork2, resSheet2] = await Promise.all([
-                sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID_2, range: `${sheet2Tab}!A1:P5000` }),
-                sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID_2, fields: 'sheets(properties(sheetId,title),merges)' })
-            ]);
-            const rows2 = resWork2.data.values || [];
-            let sheetData2 = resSheet2.data.sheets.find(s => s.properties.title === sheet2Tab);
-            let sheetId2 = sheetData2 ? sheetData2.properties.sheetId : null;
-            let liveMerges2 = sheetData2 && sheetData2.merges ? sheetData2.merges.filter(m => m.startColumnIndex === 1 && m.endColumnIndex === 2) : [];
+            const preferredTab2 = (info.loai && info.loai.toLowerCase().includes('manga')) ? 'MANGA' : 'MANHWA';
+            const tabOrder2 = preferredTab2 === 'MANGA' ? ['MANGA', 'MANHWA'] : ['MANHWA', 'MANGA'];
+            const targetDriveId = extractDriveId(info.linkDrive);
+            const MIN_NEW_SERIES_ROWS = 5;
 
-            let startMergeIndex2 = -1, originalMergeEndIndex2 = -1, lastRowOfSeries2 = -1;
-            const seriesNames2 = buildSeriesNameArray(rows2, liveMerges2, COL_S2.TRUYEN, COL_S2.CHAP);
-            let realLastRow2 = 1;
-            for (let i = rows2.length - 1; i >= 2; i--) {
-                if (getCell(rows2[i], COL_S2.TRUYEN) !== "" || getCell(rows2[i], COL_S2.CHAP) !== "") { realLastRow2 = i; break; }
+            const resMeta2 = await sheets.spreadsheets.get({
+                spreadsheetId: SPREADSHEET_ID_2,
+                fields: 'sheets(properties(sheetId,title,gridProperties),merges)'
+            });
+            const validTabs2 = tabOrder2.filter(t =>
+                (resMeta2.data.sheets || []).some(s => s.properties.title === t)
+            );
+            if (validTabs2.length === 0) {
+                throw new Error('Không tìm thấy tab MANHWA hoặc MANGA trên file Bảng Phụ QLY!');
             }
 
-            for (let i = 2; i <= realLastRow2; i++) {
-                if (seriesNames2[i] && xoaRac(seriesNames2[i]) === tenTruyenInput) {
-                    let inMerge = liveMerges2.find(m => i >= m.startRowIndex && i < m.endRowIndex);
-                    if (startMergeIndex2 === -1 && inMerge) {
-                        startMergeIndex2 = inMerge.startRowIndex;
-                        originalMergeEndIndex2 = inMerge.endRowIndex;
-                    } else if (startMergeIndex2 === -1 && !inMerge) {
-                        startMergeIndex2 = i;
-                        originalMergeEndIndex2 = i + 1;
+            // Đọc chi tiết cột B (bắt chuẩn cả text thường lẫn tên & link Drive bên trong Smart Chip)
+            const resColBGrid = await sheets.spreadsheets.get({
+                spreadsheetId: SPREADSHEET_ID_2,
+                ranges: validTabs2.map(t => `${t}!B:B`),
+                fields: 'sheets(properties(title),data.rowData.values(formattedValue,hyperlink,chipRuns))'
+            });
+
+            const loadedTabs2 = {};
+            let foundTab2 = null;
+            let blockStart = -1;
+            let blockEnd = -1;
+
+            for (const tabName of validTabs2) {
+                const meta2 = resMeta2.data.sheets.find(s => s.properties.title === tabName);
+                const gridSheet = (resColBGrid.data.sheets || []).find(s => s.properties.title === tabName);
+                const gridRowsB = (gridSheet && gridSheet.data && gridSheet.data[0] && gridSheet.data[0].rowData) || [];
+
+                const resWork2 = await sheets.spreadsheets.values.get({
+                    spreadsheetId: SPREADSHEET_ID_2,
+                    range: `${tabName}!A1:P5000`
+                });
+                const rows2 = resWork2.data.values || [];
+                const merges2 = meta2.merges || [];
+                const mergesB2 = merges2.filter(m => m.startColumnIndex === 1 && m.endColumnIndex === 2);
+
+                const maxLen = Math.max(rows2.length, gridRowsB.length);
+                const colBNames = new Array(maxLen).fill("");
+                const colBDriveIds = new Array(maxLen).fill(null);
+
+                for (let i = 0; i < maxLen; i++) {
+                    const cellObj = gridRowsB[i] && gridRowsB[i].values && gridRowsB[i].values[0];
+                    const txt = (cellObj && cellObj.formattedValue)
+                        ? String(cellObj.formattedValue).trim()
+                        : getCell(rows2[i], COL_S2.TRUYEN);
+                    colBNames[i] = txt;
+
+                    let uri = (cellObj && cellObj.hyperlink) || "";
+                    if (!uri && cellObj && Array.isArray(cellObj.chipRuns)) {
+                        for (const cr of cellObj.chipRuns) {
+                            const chipUri = cr && cr.chip && cr.chip.richLinkProperties && cr.chip.richLinkProperties.uri;
+                            if (chipUri) { uri = chipUri; break; }
+                        }
                     }
-                    if (getCell(rows2[i], COL_S2.CHAP) !== "") lastRowOfSeries2 = i;
+                    if (uri) colBDriveIds[i] = extractDriveId(uri);
+                }
+
+                loadedTabs2[tabName] = { meta2, rows2, merges2, mergesB2, colBNames, colBDriveIds, maxLen };
+
+                const isMatchRow = (idx) => {
+                    if (colBNames[idx] && xoaRac(colBNames[idx]) === tenTruyenInput) return true;
+                    if (targetDriveId && colBDriveIds[idx] && colBDriveIds[idx] === targetDriveId) return true;
+                    return false;
+                };
+
+                // Ưu tiên 1: Khớp theo khối gộp cột B
+                const matchedMergeB = mergesB2.find(m => isMatchRow(m.startRowIndex));
+                if (matchedMergeB) {
+                    foundTab2 = tabName;
+                    blockStart = matchedMergeB.startRowIndex;
+                    blockEnd = matchedMergeB.endRowIndex;
+                    break;
+                }
+
+                // Ưu tiên 2: Khớp dòng đơn chưa gộp cột B
+                let singleIdx = -1;
+                for (let i = 2; i < maxLen; i++) {
+                    if (isMatchRow(i)) {
+                        singleIdx = i;
+                        break;
+                    }
+                }
+                if (singleIdx !== -1) {
+                    foundTab2 = tabName;
+                    blockStart = singleIdx;
+                    blockEnd = singleIdx + 1;
+                    break;
                 }
             }
 
-            let isNewSeries2 = (startMergeIndex2 === -1 && lastRowOfSeries2 === -1);
-            let insertIndex2 = isNewSeries2 ? realLastRow2 + 1 : (lastRowOfSeries2 !== -1 ? lastRowOfSeries2 + 1 : startMergeIndex2);
-            let reqs2 = [];
+            const targetTab2 = foundTab2 || (loadedTabs2[preferredTab2] ? preferredTab2 : validTabs2[0]);
+            const { meta2, rows2, merges2, mergesB2, colBNames, maxLen } = loadedTabs2[targetTab2];
+            const sheetId2 = meta2.properties.sheetId;
+            const gridRowCount2 = (meta2.properties.gridProperties && meta2.properties.gridProperties.rowCount) || maxLen;
+            const isNewSeries2 = (foundTab2 === null);
 
-            if (sheetId2 !== null) {
+            let targetRowIndices = [];
+            let chapsToWrite = [...chapList];
+            let newBlockStartRow = -1;
+            let newBlockRowCount = 0;
+
+            if (!isNewSeries2) {
+                // TRƯỜNG HỢP 1: ĐÃ CÓ TÊN TRUYỆN TRÊN BẢNG PHỤ -> ĐIỀN VÀO Ô TRỐNG SẴN HOẶC NỚI KHUNG
+                const existingChaps = new Set();
+                let lastFilledRow = -1;
+                for (let i = blockStart; i < blockEnd; i++) {
+                    const cVal = getCell(rows2[i], COL_S2.CHAP);
+                    if (cVal !== "") {
+                        existingChaps.add(cVal.toLowerCase());
+                        lastFilledRow = i;
+                    }
+                }
+                chapsToWrite = chapList.filter(c => !existingChaps.has(String(c).trim().toLowerCase()));
+
+                if (chapsToWrite.length > 0) {
+                    const emptySlotRows = [];
+                    const scanFrom = lastFilledRow !== -1 ? lastFilledRow + 1 : blockStart;
+                    for (let i = scanFrom; i < blockEnd; i++) {
+                        if (getCell(rows2[i], COL_S2.CHAP) === "") emptySlotRows.push(i);
+                    }
+
+                    const directCount = Math.min(chapsToWrite.length, emptySlotRows.length);
+                    const needInsert = chapsToWrite.length - directCount;
+                    targetRowIndices = emptySlotRows.slice(0, directCount);
+
+                    if (needInsert > 0) {
+                        const insertIdx = blockEnd;
+                        const reqs2 = [];
+                        const mergesToRestore = [];
+
+                        [0, 1, 2].forEach(colIdx => {
+                            const hitMerge = merges2.find(m =>
+                                m.startColumnIndex === colIdx &&
+                                m.endColumnIndex === colIdx + 1 &&
+                                m.startRowIndex <= blockStart &&
+                                m.endRowIndex >= blockEnd
+                            );
+                            if (hitMerge) {
+                                reqs2.push({
+                                    unmergeCells: {
+                                        range: {
+                                            sheetId: sheetId2,
+                                            startRowIndex: hitMerge.startRowIndex,
+                                            endRowIndex: hitMerge.endRowIndex,
+                                            startColumnIndex: colIdx,
+                                            endColumnIndex: colIdx + 1
+                                        }
+                                    }
+                                });
+                                mergesToRestore.push({
+                                    startRowIndex: hitMerge.startRowIndex,
+                                    endRowIndex: hitMerge.endRowIndex + needInsert,
+                                    colIdx
+                                });
+                            } else if (colIdx === 1 && (blockEnd - blockStart + needInsert) > 1) {
+                                mergesToRestore.push({
+                                    startRowIndex: blockStart,
+                                    endRowIndex: blockEnd + needInsert,
+                                    colIdx: 1
+                                });
+                            }
+                        });
+
+                        if (insertIdx >= gridRowCount2) {
+                            reqs2.push({ appendDimension: { sheetId: sheetId2, dimension: "ROWS", length: needInsert } });
+                        } else {
+                            reqs2.push({
+                                insertDimension: {
+                                    range: { sheetId: sheetId2, dimension: "ROWS", startIndex: insertIdx, endIndex: insertIdx + needInsert },
+                                    inheritFromBefore: true
+                                }
+                            });
+                        }
+
+                        mergesToRestore.forEach(m => {
+                            reqs2.push({
+                                mergeCells: {
+                                    range: {
+                                        sheetId: sheetId2,
+                                        startRowIndex: m.startRowIndex,
+                                        endRowIndex: m.endRowIndex,
+                                        startColumnIndex: m.colIdx,
+                                        endColumnIndex: m.colIdx + 1
+                                    },
+                                    mergeType: "MERGE_COLUMNS"
+                                }
+                            });
+                        });
+
+                        await sheets.spreadsheets.batchUpdate({
+                            spreadsheetId: SPREADSHEET_ID_2,
+                            requestBody: { requests: reqs2 }
+                        });
+
+                        for (let k = 0; k < needInsert; k++) {
+                            targetRowIndices.push(insertIdx + k);
+                        }
+                    }
+                }
+            } else {
+                // TRƯỜNG HỢP 2: CHƯA CÓ TÊN TRUYỆN -> QUÉT TỪ TRÊN XUỐNG TẠO KHUNG MỚI SÁT NGAY BỘ CUỐI
+                const occupied = new Uint8Array(maxLen);
+                for (let i = 2; i < maxLen; i++) {
+                    if (colBNames[i] !== "" || getCell(rows2[i], COL_S2.CHAP) !== "") {
+                        occupied[i] = 1;
+                    }
+                }
+                for (const m of mergesB2) {
+                    if (colBNames[m.startRowIndex] !== "") {
+                        const endR = Math.min(m.endRowIndex, maxLen);
+                        for (let r = Math.max(2, m.startRowIndex); r < endR; r++) {
+                            occupied[r] = 1;
+                        }
+                    }
+                }
+
+                // Dừng ngay khi gặp vùng trống 15 dòng liên tiếp để không bị rác cuối sheet kéo tuột xuống dưới
+                let realLastRow2 = 1;
+                let emptyStreak = 0;
+                const STOP_GAP = Math.max(MIN_NEW_SERIES_ROWS, 15);
+
+                for (let i = 2; i < maxLen; i++) {
+                    if (occupied[i]) {
+                        realLastRow2 = i;
+                        emptyStreak = 0;
+                    } else {
+                        emptyStreak++;
+                        if (emptyStreak >= STOP_GAP) break;
+                    }
+                }
+
+                const startIdx = realLastRow2 + 1;
+                const blockRows = Math.max(chapsToWrite.length, MIN_NEW_SERIES_ROWS);
+                newBlockStartRow = startIdx;
+                newBlockRowCount = blockRows;
+
+                const reqs2 = [];
+                const missingRows = (startIdx + blockRows) - gridRowCount2;
+                if (missingRows > 0) {
+                    reqs2.push({
+                        appendDimension: {
+                            sheetId: sheetId2,
+                            dimension: "ROWS",
+                            length: missingRows
+                        }
+                    });
+                }
+
+                for (const m of mergesB2) {
+                    if (m.startRowIndex < startIdx + blockRows && m.endRowIndex > startIdx) {
+                        reqs2.push({
+                            unmergeCells: {
+                                range: {
+                                    sheetId: sheetId2,
+                                    startRowIndex: m.startRowIndex,
+                                    endRowIndex: m.endRowIndex,
+                                    startColumnIndex: 1,
+                                    endColumnIndex: 2
+                                }
+                            }
+                        });
+                    }
+                }
+
+                if (blockRows > 1) {
+                    reqs2.push({
+                        mergeCells: {
+                            range: {
+                                sheetId: sheetId2,
+                                startRowIndex: startIdx,
+                                endRowIndex: startIdx + blockRows,
+                                startColumnIndex: 1,
+                                endColumnIndex: 2
+                            },
+                            mergeType: "MERGE_COLUMNS"
+                        }
+                    });
+                }
+
+                reqs2.push({
+                    repeatCell: {
+                        range: {
+                            sheetId: sheetId2,
+                            startRowIndex: startIdx,
+                            endRowIndex: startIdx + blockRows,
+                            startColumnIndex: 1,
+                            endColumnIndex: 2
+                        },
+                        cell: {
+                            userEnteredFormat: {
+                                horizontalAlignment: "CENTER",
+                                verticalAlignment: "MIDDLE",
+                                wrapStrategy: "WRAP",
+                                textFormat: { bold: true, fontSize: 13 }
+                            }
+                        },
+                        fields: "userEnteredFormat(horizontalAlignment,verticalAlignment,wrapStrategy,textFormat.bold,textFormat.fontSize)"
+                    }
+                });
+
+                await sheets.spreadsheets.batchUpdate({
+                    spreadsheetId: SPREADSHEET_ID_2,
+                    requestBody: { requests: reqs2 }
+                });
+
+                for (let k = 0; k < chapsToWrite.length; k++) {
+                    targetRowIndices.push(startIdx + k);
+                }
+            }
+
+            // Điền tên truyện (kèm link Drive nếu tạo mới), số Chap (cột E) và Deadline (cột H)
+            if (chapsToWrite.length > 0 && targetRowIndices.length > 0) {
+                const dU2 = [];
                 if (isNewSeries2) {
-                    reqs2.push({ insertDimension: { range: { sheetId: sheetId2, dimension: "ROWS", startIndex: insertIndex2, endIndex: insertIndex2 + numChaps }, inheritFromBefore: true } });
-                    if (numChaps > 1) {
-                        reqs2.push({ mergeCells: { range: { sheetId: sheetId2, startRowIndex: insertIndex2, endRowIndex: insertIndex2 + numChaps, startColumnIndex: 1, endColumnIndex: 2 }, mergeType: "MERGE_COLUMNS" } });
-                    }
-                } else {
-                    if (startMergeIndex2 !== -1) {
-                        reqs2.push({ unmergeCells: { range: { sheetId: sheetId2, startRowIndex: startMergeIndex2, endRowIndex: originalMergeEndIndex2, startColumnIndex: 1, endColumnIndex: 2 } } });
-                    }
-                    reqs2.push({ insertDimension: { range: { sheetId: sheetId2, dimension: "ROWS", startIndex: insertIndex2, endIndex: insertIndex2 + numChaps }, inheritFromBefore: true } });
-                    if (startMergeIndex2 !== -1) {
-                        reqs2.push({ mergeCells: { range: { sheetId: sheetId2, startRowIndex: startMergeIndex2, endRowIndex: originalMergeEndIndex2 + numChaps, startColumnIndex: 1, endColumnIndex: 2 }, mergeType: "MERGE_COLUMNS" } });
-                    }
+                    const safeTitle = String(info.tenGoc || '').replace(/"/g, '""');
+                    const titleCellVal = (info.linkDrive && info.linkDrive.startsWith('http'))
+                        ? `=HYPERLINK("${info.linkDrive}"; "${safeTitle}")`
+                        : info.tenGoc;
+                    dU2.push({ range: `${targetTab2}!B${newBlockStartRow + 1}`, values: [[titleCellVal]] });
                 }
-                await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID_2, requestBody: { requests: reqs2 } });
 
-                let dU2 = [];
-                if (isNewSeries2) dU2.push({ range: `${sheet2Tab}!B${insertIndex2 + 1}`, values: [[info.tenGoc]] });
-                for (let k = 0; k < numChaps; k++) {
-                    let rI2 = insertIndex2 + 1 + k;
-                    let c = chapList[k];
-                    let dlTy = formatDL(new Date(vn.getTime() + (k + 2) * 86400000));
+                for (let k = 0; k < chapsToWrite.length; k++) {
+                    const rI2 = targetRowIndices[k] + 1;
+                    const dlTy = formatDL(new Date(vn.getTime() + (k + 2) * 86400000));
                     dU2.push(
-                        { range: `${sheet2Tab}!E${rI2}`, values: [[c]] },
-                        { range: `${sheet2Tab}!H${rI2}`, values: [[dlTy]] }
+                        { range: `${targetTab2}!E${rI2}`, values: [[chapsToWrite[k]]] },
+                        { range: `${targetTab2}!H${rI2}`, values: [[dlTy]] }
                     );
                 }
+
                 await sheets.spreadsheets.values.batchUpdate({
                     spreadsheetId: SPREADSHEET_ID_2,
                     requestBody: { valueInputOption: 'USER_ENTERED', data: dU2 }
                 });
-            }
-        } catch (e) {}
 
+                const rowNumsStr = targetRowIndices.map(idx => idx + 1).join(', ');
+                if (isNewSeries2) {
+                    sheet2StatusMsg = `📋 **Bảng Phụ (${targetTab2}):** Chưa có tên truyện nên đã **tự động tạo khung mới** cho **${info.tenGoc}** (dòng **${newBlockStartRow + 1}–${newBlockStartRow + newBlockRowCount}**) và thêm **${chapsToWrite.length} chap** (dòng **${rowNumsStr}**).`;
+                } else {
+                    sheet2StatusMsg = `📋 **Bảng Phụ (${targetTab2}):** Đã tự động thêm **${chapsToWrite.length} chap** vào dòng **${rowNumsStr}**.`;
+                }
+            } else {
+                sheet2StatusMsg = `📋 **Bảng Phụ (${targetTab2}):** Các chap này đã có sẵn trên bảng nên không cần thêm trùng.`;
+            }
+        } catch (e) {
+            console.error('❌ [LỖI GHI BẢNG PHỤ QLY]:', e);
+            sheet2StatusMsg = `⚠️ **LỖI CHƯA GHI ĐƯỢC VÀO BẢNG PHỤ (QLY):** ${e.message}`;
+        }
+
+        // =====================================================================
+        // PHẦN 3: GỬI THÔNG BÁO DISCORD
+        // =====================================================================
         let getTag = (str) => {
             if (!str) return "Chờ";
             return str.split(',').map(s => {
@@ -1407,11 +1700,12 @@ ipcMain.handle('chapmoi', async (event, payload) => {
         let replyMsg = `🎉 **CẬP NHẬT CHAP MỚI** 🎉\n🎬 **${info.tenGoc}** vừa ra lò Chap: **${chapList.join(', ')}**!\n\n🎯 **GỌI TÊN NHẬN HÀNG:**\n- Trans: ${tagTransStr} (DL: **${showDL(dlFirstTr, dlLastTr)}**)\n- Clean: ${tagCleanStr} (DL: **${showDL(dlFirstCl, dlLastCl)}** - Cùng hạn Trans)\n- Type: ${tagTypeStr} (DL: **${showDL(dlFirstTy, dlLastTy)}** - Lệch 1 ngày)\n\n📥 *Vào **Meowtime Tool → Tab 5 (Deadline)** để tải RAW / CLEAN về máy!*\n*(Đã thêm ${numChaps} chap vào hệ thống)*`;
 
         await guiThongBaoDiscord(CONFIG.CHANNEL_NEW_CHAP, replyMsg);
-        return { success: true, message: replyMsg };
+        return { success: true, message: replyMsg + (sheet2StatusMsg ? `\n\n${sheet2StatusMsg}` : '') };
     } catch (err) {
         return { success: false, message: '❌ Lỗi thêm chap mới: ' + err.message };
     }
 });
+
 
 // --- NỘP SẢN PHẨM CHO QC (TAB 8) & FIX (TAB 1) ---
 ipcMain.handle('nopsanpham', async (event, payload) => {
